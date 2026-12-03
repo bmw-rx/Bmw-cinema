@@ -49,6 +49,7 @@ export const AppPremiumView: React.FC = () => {
   const [loadingVideos, setLoadingVideos] = useState(false);
   const [videoSearch, setVideoSearch] = useState('');
   const [activeVideo, setActiveVideo] = useState<AdultVideoItem | null>(null);
+  const [activeEpisodeIndex, setActiveEpisodeIndex] = useState<number>(0);
   const [copiedVideoId, setCopiedVideoId] = useState<string | null>(null);
   const [shareToast, setShareToast] = useState<string | null>(null);
 
@@ -68,7 +69,7 @@ export const AppPremiumView: React.FC = () => {
       videoRef.current.volume = volume;
       videoRef.current.muted = isMuted;
     }
-  }, [playbackSpeed, volume, isMuted, activeVideo]);
+  }, [playbackSpeed, volume, isMuted, activeVideo, activeEpisodeIndex]);
 
   // Load Premium Apps
   const loadApps = async () => {
@@ -105,6 +106,7 @@ export const AppPremiumView: React.FC = () => {
 
     const params = new URLSearchParams(window.location.search);
     const videoParam = params.get('v') || params.get('video');
+    const epParam = params.get('ep');
     const appParam = params.get('app') || params.get('appId');
 
     loadVideos().then((loadedVideos) => {
@@ -112,6 +114,9 @@ export const AppPremiumView: React.FC = () => {
         setActiveSection('videos');
         const matched = loadedVideos.find((v) => v.id === videoParam);
         if (matched) {
+          const parsedEp = epParam ? Math.max(0, (parseInt(epParam, 10) || 1) - 1) : 0;
+          const maxEp = matched.episodes && matched.episodes.length > 0 ? matched.episodes.length - 1 : 0;
+          setActiveEpisodeIndex(Math.min(parsedEp, maxEp));
           setActiveVideo(matched);
           incrementAdultVideoViews(matched.id);
         }
@@ -246,6 +251,7 @@ export const AppPremiumView: React.FC = () => {
 
   // Handle Play Video
   const handlePlayVideo = (video: AdultVideoItem) => {
+    setActiveEpisodeIndex(0);
     setActiveVideo(video);
     incrementAdultVideoViews(video.id);
     setVideos((prev) =>
@@ -260,8 +266,12 @@ export const AppPremiumView: React.FC = () => {
   };
 
   // Share Protected Website Video Player Link (never reveals raw uploaded URL)
-  const handleCopyVideoLink = async (video: AdultVideoItem) => {
-    const shareUrl = `${window.location.origin}/adult.html?v=${encodeURIComponent(video.id)}`;
+  const handleCopyVideoLink = async (video: AdultVideoItem, episodeIdx?: number) => {
+    const epQuery =
+      episodeIdx !== undefined && video.episodes && video.episodes.length > 1
+        ? `&ep=${episodeIdx + 1}`
+        : '';
+    const shareUrl = `${window.location.origin}/adult.html?v=${encodeURIComponent(video.id)}${epQuery}`;
     const shareData = {
       title: `${video.title} - BMW CINEMA`,
       text: `Watch "${video.title}" on BMW CINEMA:`,
@@ -543,174 +553,234 @@ export const AppPremiumView: React.FC = () => {
           </div>
 
           {/* Active Video Player Modal / Sticky Box */}
-          {activeVideo && (
-            <div
-              id="exclusive-video-player"
-              className="bg-[#141416] border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl p-4 sm:p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-                  <span className="text-xs font-black uppercase tracking-wider text-red-400">
-                    Now Playing
-                  </span>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setActiveVideo(null)}
-                  className="px-3 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-300 text-xs font-bold transition cursor-pointer"
-                >
-                  Close Player
-                </button>
-              </div>
+          {activeVideo && (() => {
+            const episodesList =
+              activeVideo.episodes && activeVideo.episodes.length > 0 ? activeVideo.episodes : null;
+            const currentEpisode = episodesList
+              ? episodesList[activeEpisodeIndex] || episodesList[0]
+              : null;
+            const currentVideoUrl = currentEpisode?.videoUrl || activeVideo.downloadUrl;
 
-              {/* Video Player */}
-              <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-zinc-800">
-                <video
-                  ref={videoRef}
-                  src={activeVideo.downloadUrl}
-                  poster={activeVideo.thumbnail}
-                  controls
-                  autoPlay
-                  loop={isLooping}
-                  className={`w-full h-full ${videoFit === 'cover' ? 'object-cover' : 'object-contain'}`}
-                />
-              </div>
-
-              {/* Video Stream Settings Bar */}
-              <div className="bg-[#0d0d0d] border border-zinc-800 rounded-2xl p-3 space-y-3">
-                <div className="flex flex-wrap items-center justify-between gap-2">
+            return (
+              <div
+                id="exclusive-video-player"
+                className="bg-[#141416] border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl p-4 sm:p-6 space-y-4"
+              >
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <div className="flex items-center gap-2">
+                    <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
+                    <span className="text-xs font-black uppercase tracking-wider text-red-400">
+                      Now Playing
+                    </span>
+                    {currentEpisode && episodesList && (
+                      <span className="px-2 py-0.5 rounded-md bg-[#ff6b35]/15 border border-[#ff6b35]/30 text-[#ff6b35] text-[11px] font-bold">
+                        {currentEpisode.title || `Episode ${activeEpisodeIndex + 1}`} of {episodesList.length}
+                      </span>
+                    )}
+                  </div>
                   <button
                     type="button"
-                    onClick={() => setShowSettings((s) => !s)}
-                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white transition cursor-pointer"
+                    onClick={() => setActiveVideo(null)}
+                    className="px-3 py-1 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-300 text-xs font-bold transition cursor-pointer"
                   >
-                    <Sliders className="w-3.5 h-3.5 text-[#ff6b35]" />
-                    <span>Stream Settings</span>
+                    Close Player
                   </button>
-
-                  <div className="flex flex-wrap items-center gap-2 text-xs">
-                    <button
-                      type="button"
-                      onClick={() => setIsMuted((m) => !m)}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 font-semibold cursor-pointer"
-                      title={isMuted ? 'Unmute' : 'Mute'}
-                    >
-                      {isMuted ? (
-                        <VolumeX className="w-3.5 h-3.5 text-red-400" />
-                      ) : (
-                        <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
-                      )}
-                      <span>{isMuted ? 'Muted' : `${Math.round(volume * 100)}%`}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsLooping((l) => !l)}
-                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-semibold cursor-pointer transition ${
-                        isLooping
-                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
-                          : 'bg-zinc-800 text-gray-300 hover:text-white'
-                      }`}
-                    >
-                      <Repeat className="w-3.5 h-3.5" />
-                      <span>Loop: {isLooping ? 'ON' : 'OFF'}</span>
-                    </button>
-
-                    <button
-                      type="button"
-                      onClick={() => setVideoFit((f) => (f === 'contain' ? 'cover' : 'contain'))}
-                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 font-semibold cursor-pointer"
-                    >
-                      <span>Fit: {videoFit === 'contain' ? 'Normal' : 'Fill'}</span>
-                    </button>
-                  </div>
                 </div>
 
-                {showSettings && (
-                  <div className="pt-2 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-4 text-xs">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <span className="text-gray-400 font-semibold">Playback Speed:</span>
-                      {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
-                        <button
-                          key={spd}
-                          type="button"
-                          onClick={() => setPlaybackSpeed(spd)}
-                          className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
-                            playbackSpeed === spd
-                              ? 'bg-[#ff6b35] text-black'
-                              : 'bg-zinc-800 text-gray-300 hover:text-white'
-                          }`}
-                        >
-                          {spd}x
-                        </button>
-                      ))}
-                    </div>
+                {/* Video Player */}
+                <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-zinc-800">
+                  <video
+                    ref={videoRef}
+                    src={currentVideoUrl}
+                    poster={activeVideo.thumbnail}
+                    controls
+                    autoPlay
+                    loop={isLooping}
+                    onEnded={() => {
+                      if (!isLooping && episodesList && activeEpisodeIndex < episodesList.length - 1) {
+                        setActiveEpisodeIndex((prev) => prev + 1);
+                      }
+                    }}
+                    className={`w-full h-full ${videoFit === 'cover' ? 'object-cover' : 'object-contain'}`}
+                  />
+                </div>
 
-                    <div className="flex items-center gap-2">
-                      <span className="text-gray-400 font-semibold">Volume:</span>
-                      <input
-                        type="range"
-                        min={0}
-                        max={1}
-                        step={0.05}
-                        value={isMuted ? 0 : volume}
-                        onChange={(e) => {
-                          const val = parseFloat(e.target.value);
-                          setVolume(val);
-                          if (val > 0 && isMuted) setIsMuted(false);
-                        }}
-                        className="accent-[#ff6b35] w-24 cursor-pointer"
-                      />
+                {/* Episodes Selector */}
+                {episodesList && (
+                  <div className="bg-[#0d0d0d] border border-zinc-800 rounded-2xl p-3 space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                        <Layers className="w-3.5 h-3.5 text-[#ff6b35]" />
+                        <span>Episodes ({episodesList.length})</span>
+                      </span>
+                      <span className="text-[11px] text-gray-400">Select episode to watch</span>
+                    </div>
+                    <div className="flex flex-wrap gap-2">
+                      {episodesList.map((ep, idx) => {
+                        const isSelected = activeEpisodeIndex === idx;
+                        return (
+                          <button
+                            key={ep.episodeNumber || idx}
+                            type="button"
+                            onClick={() => setActiveEpisodeIndex(idx)}
+                            className={`inline-flex items-center gap-2 px-3 py-2 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                              isSelected
+                                ? 'bg-[#ff6b35] text-black border-[#ff6b35] shadow-md shadow-[#ff6b35]/20'
+                                : 'bg-[#18181b] text-gray-300 border-zinc-800 hover:border-[#ff6b35]/50 hover:text-white'
+                            }`}
+                          >
+                            <Play className={`w-3 h-3 ${isSelected ? 'fill-black' : ''}`} />
+                            <span>{ep.title || `Episode ${idx + 1}`}</span>
+                            {ep.duration && (
+                              <span className={`text-[10px] font-mono ${isSelected ? 'text-black/75' : 'text-gray-500'}`}>
+                                {ep.duration}
+                              </span>
+                            )}
+                          </button>
+                        );
+                      })}
                     </div>
                   </div>
                 )}
-              </div>
 
-              {/* Video Title and Stats */}
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div>
-                  <h2 className="text-lg sm:text-xl font-bold text-white">{activeVideo.title}</h2>
-                  <div className="flex items-center gap-3 text-xs text-gray-400 mt-1 font-mono">
-                    <span className="flex items-center gap-1 text-[#ff6b35]">
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>{Number(activeVideo.views) || 0} Total Views</span>
-                    </span>
-                    <span>•</span>
-                    <span>{activeVideo.duration || '10:00'}</span>
-                    <span>•</span>
-                    <span className="text-emerald-400 font-bold">{activeVideo.quality || '1080p Full HD'}</span>
+                {/* Video Stream Settings Bar */}
+                <div className="bg-[#0d0d0d] border border-zinc-800 rounded-2xl p-3 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowSettings((s) => !s)}
+                      className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white transition cursor-pointer"
+                    >
+                      <Sliders className="w-3.5 h-3.5 text-[#ff6b35]" />
+                      <span>Stream Settings</span>
+                    </button>
+
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => setIsMuted((m) => !m)}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 font-semibold cursor-pointer"
+                        title={isMuted ? 'Unmute' : 'Mute'}
+                      >
+                        {isMuted ? (
+                          <VolumeX className="w-3.5 h-3.5 text-red-400" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                        )}
+                        <span>{isMuted ? 'Muted' : `${Math.round(volume * 100)}%`}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setIsLooping((l) => !l)}
+                        className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-semibold cursor-pointer transition ${
+                          isLooping
+                            ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                            : 'bg-zinc-800 text-gray-300 hover:text-white'
+                        }`}
+                      >
+                        <Repeat className="w-3.5 h-3.5" />
+                        <span>Loop: {isLooping ? 'ON' : 'OFF'}</span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setVideoFit((f) => (f === 'contain' ? 'cover' : 'contain'))}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 font-semibold cursor-pointer"
+                      >
+                        <span>Fit: {videoFit === 'contain' ? 'Normal' : 'Fill'}</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  {showSettings && (
+                    <div className="pt-2 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-4 text-xs">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="text-gray-400 font-semibold">Playback Speed:</span>
+                        {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
+                          <button
+                            key={spd}
+                            type="button"
+                            onClick={() => setPlaybackSpeed(spd)}
+                            className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                              playbackSpeed === spd
+                                ? 'bg-[#ff6b35] text-black'
+                                : 'bg-zinc-800 text-gray-300 hover:text-white'
+                            }`}
+                          >
+                            {spd}x
+                          </button>
+                        ))}
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <span className="text-gray-400 font-semibold">Volume:</span>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={isMuted ? 0 : volume}
+                          onChange={(e) => {
+                            const val = parseFloat(e.target.value);
+                            setVolume(val);
+                            if (val > 0 && isMuted) setIsMuted(false);
+                          }}
+                          className="accent-[#ff6b35] w-24 cursor-pointer"
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Video Title and Stats */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-lg sm:text-xl font-bold text-white">
+                      {activeVideo.title}
+                      {currentEpisode ? ` — ${currentEpisode.title}` : ''}
+                    </h2>
+                    <div className="flex items-center gap-3 text-xs text-gray-400 mt-1 font-mono">
+                      <span className="flex items-center gap-1 text-[#ff6b35]">
+                        <Eye className="w-3.5 h-3.5" />
+                        <span>{Number(activeVideo.views) || 0} Total Views</span>
+                      </span>
+                      <span>•</span>
+                      <span>{currentEpisode?.duration || activeVideo.duration || '10:00'}</span>
+                      <span>•</span>
+                      <span className="text-emerald-400 font-bold">{activeVideo.quality || '1080p Full HD'}</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => handleCopyVideoLink(activeVideo, episodesList ? activeEpisodeIndex : undefined)}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold transition cursor-pointer"
+                    >
+                      {copiedVideoId === activeVideo.id ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5 text-[#ff6b35]" />
+                      )}
+                      <span>Share Video Link</span>
+                    </button>
+
+                    <a
+                      href={currentVideoUrl}
+                      download="video.mp4"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black text-xs font-black uppercase tracking-wider transition cursor-pointer"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                      <span>{episodesList ? `Download Ep ${activeEpisodeIndex + 1}` : 'Download Video'}</span>
+                    </a>
                   </div>
                 </div>
-
-                <div className="flex items-center gap-2 shrink-0 flex-wrap">
-                  <button
-                    type="button"
-                    onClick={() => handleCopyVideoLink(activeVideo)}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-white text-xs font-bold transition cursor-pointer"
-                  >
-                    {copiedVideoId === activeVideo.id ? (
-                      <Check className="w-3.5 h-3.5 text-emerald-400" />
-                    ) : (
-                      <Share2 className="w-3.5 h-3.5 text-[#ff6b35]" />
-                    )}
-                    <span>Share Video Link</span>
-                  </button>
-
-                  <a
-                    href={activeVideo.downloadUrl}
-                    download="video.mp4"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black text-xs font-black uppercase tracking-wider transition cursor-pointer"
-                  >
-                    <Download className="w-3.5 h-3.5" />
-                    <span>Download Video</span>
-                  </a>
-                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Videos Search & Controls */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#141416] border border-zinc-800 rounded-2xl p-4">
@@ -798,6 +868,13 @@ export const AppPremiumView: React.FC = () => {
                         <Share2 className="w-3.5 h-3.5" />
                       )}
                     </button>
+
+                    {/* Episodes count badge */}
+                    {video.episodes && video.episodes.length > 1 && (
+                      <div className="absolute bottom-2 left-2 z-10 px-1.5 py-0.5 rounded bg-black/80 border border-[#ff6b35]/40 text-[10px] font-bold text-[#ff6b35]">
+                        {video.episodes.length} Eps
+                      </div>
+                    )}
 
                     {/* Duration badge */}
                     <div className="absolute bottom-2 right-2 z-10 px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-white font-mono">

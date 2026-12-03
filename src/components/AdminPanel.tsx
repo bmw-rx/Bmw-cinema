@@ -60,6 +60,7 @@ import {
   saveAdultEndpoint,
   fetchAdultVideos,
   AdultVideoItem,
+  VideoEpisode,
   addCustomAdultVideo,
   getCustomAdultVideos,
   deleteCustomAdultVideo,
@@ -116,7 +117,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
   const [newThumbnail, setNewThumbnail] = useState('');
   const [newDuration, setNewDuration] = useState('10:00');
   const [newQuality, setNewQuality] = useState('1080p Full HD');
+  const [uploadMode, setUploadMode] = useState<'single' | 'episodes'>('single');
+  const [newEpisodes, setNewEpisodes] = useState<Array<{ title: string; videoUrl: string; duration: string }>>([
+    { title: 'Episode 1', videoUrl: '', duration: '' },
+    { title: 'Episode 2', videoUrl: '', duration: '' },
+  ]);
   const [previewVideo, setPreviewVideo] = useState<AdultVideoItem | null>(null);
+  const [previewEpisodeIndex, setPreviewEpisodeIndex] = useState<number>(0);
   const [copiedVideoId, setCopiedVideoId] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
   const previewVideoRef = useRef<HTMLVideoElement | null>(null);
@@ -126,10 +133,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
   const [showPreviewSettings, setShowPreviewSettings] = useState<boolean>(false);
 
   useEffect(() => {
+    setPreviewEpisodeIndex(0);
+  }, [previewVideo]);
+
+  useEffect(() => {
     if (previewVideoRef.current) {
       previewVideoRef.current.playbackRate = previewSpeed;
     }
-  }, [previewSpeed, previewVideo]);
+  }, [previewSpeed, previewVideo, previewEpisodeIndex]);
 
   // Users data
   const [users, setUsers] = useState<UserProfileData[]>([]);
@@ -265,26 +276,55 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
 
   const handleAddCustomVideo = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newVideoUrl.trim() || !newThumbnail.trim()) {
+    if (!newThumbnail.trim()) {
+      setAddStatus({ success: false, message: 'Please provide a video thumbnail URL.' });
+      return;
+    }
+
+    let validEpisodes: VideoEpisode[] | undefined;
+    if (uploadMode === 'episodes') {
+      const filled = newEpisodes.filter((ep) => ep.videoUrl.trim());
+      if (filled.length === 0) {
+        setAddStatus({ success: false, message: 'Please provide at least one episode video link.' });
+        return;
+      }
+      validEpisodes = filled.map((ep, idx) => ({
+        episodeNumber: idx + 1,
+        title: ep.title.trim() || `Episode ${idx + 1}`,
+        videoUrl: ep.videoUrl.trim(),
+        duration: ep.duration.trim() || newDuration.trim() || '10:00',
+      }));
+    } else if (!newVideoUrl.trim()) {
       setAddStatus({ success: false, message: 'Please provide both the video link and thumbnail link.' });
       return;
     }
+
     setAddingVideo(true);
     setAddStatus(null);
     try {
       const added = await addCustomAdultVideo({
         title: newTitle.trim() || 'Exclusive Feature',
-        videoUrl: newVideoUrl.trim(),
+        videoUrl: uploadMode === 'episodes' ? validEpisodes![0].videoUrl : newVideoUrl.trim(),
         thumbnail: newThumbnail.trim(),
         duration: newDuration.trim() || '10:00',
         quality: newQuality.trim() || '1080p Full HD',
+        episodes: validEpisodes,
       });
       setCustomAdultVideos((prev) => [added, ...prev]);
-      setAddStatus({ success: true, message: 'Video published successfully!' });
+      setAddStatus({
+        success: true,
+        message: validEpisodes
+          ? `Video published with ${validEpisodes.length} episode${validEpisodes.length > 1 ? 's' : ''}!`
+          : 'Video published successfully!',
+      });
       setNewTitle('');
       setNewVideoUrl('');
       setNewThumbnail('');
       setNewDuration('10:00');
+      setNewEpisodes([
+        { title: 'Episode 1', videoUrl: '', duration: '' },
+        { title: 'Episode 2', videoUrl: '', duration: '' },
+      ]);
       setTimeout(() => setAddStatus(null), 5000);
     } catch (err: any) {
       setAddStatus({ success: false, message: err?.message || 'Failed to add video.' });
@@ -1416,23 +1456,151 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                   />
                 </div>
 
-                {/* Video Link */}
+                {/* Video Type Toggle: Single Video vs Episodes */}
                 <div>
                   <label className="block text-xs font-semibold text-gray-300 mb-1.5">
-                    Video Stream / Download Link (MP4 or Direct URL)
+                    Video Format
                   </label>
-                  <input
-                    type="url"
-                    value={newVideoUrl}
-                    onChange={(e) => setNewVideoUrl(e.target.value)}
-                    placeholder="https://example.com/videos/exclusive_clip.mp4"
-                    className="w-full bg-[#1c1c1f] border border-zinc-700 focus:border-[#ff6b35] focus:outline-none rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-500 font-mono"
-                    required
-                  />
-                  <p className="text-[10px] text-gray-500 mt-1">
-                    Direct video URL (.mp4, .mkv, stream link). Users can stream and direct-download this file.
-                  </p>
+                  <div className="inline-flex items-center gap-1 p-1 rounded-xl bg-[#1c1c1f] border border-zinc-700">
+                    <button
+                      type="button"
+                      onClick={() => setUploadMode('single')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer ${
+                        uploadMode === 'single'
+                          ? 'bg-[#ff6b35] text-black'
+                          : 'text-gray-300 hover:text-white'
+                      }`}
+                    >
+                      Single Video
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setUploadMode('episodes')}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+                        uploadMode === 'episodes'
+                          ? 'bg-[#ff6b35] text-black'
+                          : 'text-gray-300 hover:text-white'
+                      }`}
+                    >
+                      <Layers className="w-3.5 h-3.5" />
+                      <span>Multi-Episode (Ep 1, Ep 2...)</span>
+                    </button>
+                  </div>
                 </div>
+
+                {/* Single Video Link OR Episodes Builder */}
+                {uploadMode === 'single' ? (
+                  <div>
+                    <label className="block text-xs font-semibold text-gray-300 mb-1.5">
+                      Video Stream / Download Link (MP4 or Direct URL)
+                    </label>
+                    <input
+                      type="url"
+                      value={newVideoUrl}
+                      onChange={(e) => setNewVideoUrl(e.target.value)}
+                      placeholder="https://example.com/videos/exclusive_clip.mp4"
+                      className="w-full bg-[#1c1c1f] border border-zinc-700 focus:border-[#ff6b35] focus:outline-none rounded-xl px-4 py-2.5 text-xs text-white placeholder-gray-500 font-mono"
+                      required
+                    />
+                    <p className="text-[10px] text-gray-500 mt-1">
+                      Direct video URL (.mp4, .mkv, stream link). Users can stream and direct-download this file.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="space-y-3 bg-[#18181b] border border-zinc-800 rounded-2xl p-4">
+                    <div className="flex items-center justify-between">
+                      <div>
+                        <span className="text-xs font-bold text-white flex items-center gap-1.5">
+                          <Layers className="w-3.5 h-3.5 text-[#ff6b35]" />
+                          <span>Episodes ({newEpisodes.length})</span>
+                        </span>
+                        <p className="text-[10px] text-gray-400 mt-0.5">
+                          Add links for Episode 1, Episode 2, etc. Users can switch episodes inside the player.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setNewEpisodes((prev) => [
+                            ...prev,
+                            { title: `Episode ${prev.length + 1}`, videoUrl: '', duration: '' },
+                          ])
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#ff6b35]/15 hover:bg-[#ff6b35] text-[#ff6b35] hover:text-black border border-[#ff6b35]/30 text-[11px] font-bold transition cursor-pointer"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                        <span>Add Episode</span>
+                      </button>
+                    </div>
+
+                    <div className="space-y-2.5">
+                      {newEpisodes.map((ep, idx) => (
+                        <div
+                          key={idx}
+                          className="bg-[#121214] border border-zinc-800 rounded-xl p-3 space-y-2"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-extrabold text-[#ff6b35] uppercase tracking-wider">
+                              Episode {idx + 1}
+                            </span>
+                            {newEpisodes.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setNewEpisodes((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                className="text-gray-500 hover:text-red-400 p-1 rounded transition cursor-pointer"
+                                title="Remove Episode"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            )}
+                          </div>
+
+                          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                            <input
+                              type="text"
+                              value={ep.title}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewEpisodes((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, title: val } : item))
+                                );
+                              }}
+                              placeholder={`Episode ${idx + 1}`}
+                              className="sm:col-span-4 bg-[#1c1c1f] border border-zinc-700 focus:border-[#ff6b35] focus:outline-none rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500"
+                            />
+                            <input
+                              type="url"
+                              value={ep.videoUrl}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewEpisodes((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, videoUrl: val } : item))
+                                );
+                              }}
+                              placeholder={`Episode ${idx + 1} stream/download URL (.mp4)`}
+                              className="sm:col-span-6 bg-[#1c1c1f] border border-zinc-700 focus:border-[#ff6b35] focus:outline-none rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 font-mono"
+                              required={idx === 0}
+                            />
+                            <input
+                              type="text"
+                              value={ep.duration}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setNewEpisodes((prev) =>
+                                  prev.map((item, i) => (i === idx ? { ...item, duration: val } : item))
+                                );
+                              }}
+                              placeholder="10:00"
+                              className="sm:col-span-2 bg-[#1c1c1f] border border-zinc-700 focus:border-[#ff6b35] focus:outline-none rounded-lg px-3 py-2 text-xs text-white placeholder-gray-500 font-mono"
+                            />
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Thumbnail Link */}
                 <div>
@@ -1549,6 +1717,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                       <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#ff6b35] text-[9px] font-extrabold text-black uppercase tracking-wider">
                         {newQuality || '1080p Full HD'}
                       </span>
+
+                      {uploadMode === 'episodes' && (
+                        <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-black/85 border border-[#ff6b35]/40 text-[9px] font-extrabold text-[#ff6b35] uppercase">
+                          {newEpisodes.filter((e) => e.videoUrl.trim()).length || newEpisodes.length} Episodes
+                        </span>
+                      )}
                     </div>
 
                     <div className="p-3 space-y-2">
@@ -1642,6 +1816,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                       <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded bg-[#ff6b35] text-[9px] font-extrabold text-black uppercase">
                         {video.quality || '1080p'}
                       </span>
+
+                      {video.episodes && video.episodes.length > 0 && (
+                        <span className="absolute bottom-2 left-2 px-1.5 py-0.5 rounded bg-black/85 border border-[#ff6b35]/40 text-[10px] font-bold text-[#ff6b35]">
+                          {video.episodes.length} Eps
+                        </span>
+                      )}
                     </div>
 
                     <div className="p-4 space-y-3 flex-grow flex flex-col justify-between">
@@ -1825,13 +2005,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                   <div className="relative aspect-video bg-black rounded-xl overflow-hidden">
                     <video
                       ref={previewVideoRef}
-                      src={previewVideo.downloadUrl}
+                      src={
+                        previewVideo.episodes && previewVideo.episodes.length > 0
+                          ? previewVideo.episodes[previewEpisodeIndex]?.videoUrl || previewVideo.downloadUrl
+                          : previewVideo.downloadUrl
+                      }
                       controls
                       autoPlay
                       loop={previewLoop}
                       className={`w-full h-full ${previewFit === 'cover' ? 'object-cover' : 'object-contain'}`}
                     />
                   </div>
+
+                  {/* Episode Switcher inside Admin Test Modal */}
+                  {previewVideo.episodes && previewVideo.episodes.length > 0 && (
+                    <div className="flex flex-wrap items-center gap-2 bg-[#1a1a1d] border border-zinc-800 rounded-xl p-2.5">
+                      <span className="text-[11px] font-bold text-gray-400 uppercase tracking-wider mr-1">
+                        Episodes:
+                      </span>
+                      {previewVideo.episodes.map((ep, idx) => (
+                        <button
+                          key={ep.episodeNumber || idx}
+                          type="button"
+                          onClick={() => setPreviewEpisodeIndex(idx)}
+                          className={`px-3 py-1 rounded-lg text-xs font-bold transition cursor-pointer ${
+                            previewEpisodeIndex === idx
+                              ? 'bg-[#ff6b35] text-black'
+                              : 'bg-zinc-800 text-gray-300 hover:text-white'
+                          }`}
+                        >
+                          {ep.title || `Episode ${idx + 1}`}
+                        </button>
+                      ))}
+                    </div>
+                  )}
 
                   {/* Stream Settings Controls */}
                   <div className="flex flex-wrap items-center justify-between gap-2 bg-[#1a1a1d] border border-zinc-800 rounded-xl p-2.5 text-xs">
@@ -1930,7 +2137,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                     </button>
 
                     <a
-                      href={`/adult.html?v=${encodeURIComponent(previewVideo.id)}`}
+                      href={
+                        previewVideo.episodes && previewVideo.episodes.length > 0
+                          ? `/adult.html?v=${encodeURIComponent(previewVideo.id)}&ep=${previewEpisodeIndex + 1}`
+                          : `/adult.html?v=${encodeURIComponent(previewVideo.id)}`
+                      }
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black text-xs font-bold transition cursor-pointer shadow-md shadow-[#ff6b35]/20"

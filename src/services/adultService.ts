@@ -10,6 +10,13 @@ import {
 } from 'firebase/firestore';
 import { db } from './firebase';
 
+export interface VideoEpisode {
+  episodeNumber: number;
+  title: string;
+  videoUrl: string;
+  duration?: string;
+}
+
 export interface AdultVideoItem {
   id: string;
   title: string;
@@ -22,6 +29,7 @@ export interface AdultVideoItem {
   rawUrl?: string;
   createdAt?: string;
   isCustom?: boolean;
+  episodes?: VideoEpisode[];
 }
 
 const LOCAL_STORAGE_KEY = 'bmw_adult_endpoint';
@@ -97,18 +105,33 @@ export async function addCustomAdultVideo(params: {
   thumbnail: string;
   duration?: string;
   quality?: string;
+  episodes?: VideoEpisode[];
 }): Promise<AdultVideoItem> {
   const videoId = `custom_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+  const cleanEpisodes: VideoEpisode[] = Array.isArray(params.episodes)
+    ? params.episodes
+        .filter((ep) => ep.videoUrl && ep.videoUrl.trim())
+        .map((ep, idx) => ({
+          episodeNumber: idx + 1,
+          title: ep.title?.trim() || `Episode ${idx + 1}`,
+          videoUrl: ep.videoUrl.trim(),
+          duration: ep.duration?.trim() || params.duration?.trim() || '10:00',
+        }))
+    : [];
+
+  const primaryUrl = params.videoUrl.trim() || cleanEpisodes[0]?.videoUrl || '';
+
   const item: AdultVideoItem = {
     id: videoId,
     title: params.title.trim() || 'Untitled Video',
-    downloadUrl: params.videoUrl.trim(),
+    downloadUrl: primaryUrl,
     thumbnail: params.thumbnail.trim(),
-    duration: params.duration?.trim() || '10:00',
+    duration: params.duration?.trim() || cleanEpisodes[0]?.duration || '10:00',
     quality: params.quality?.trim() || '1080p Full HD',
     views: 0,
     createdAt: new Date().toISOString(),
     isCustom: true,
+    ...(cleanEpisodes.length > 0 ? { episodes: cleanEpisodes } : {}),
   };
 
   try {
@@ -153,6 +176,7 @@ export async function getCustomAdultVideos(): Promise<AdultVideoItem[]> {
         quality: data.quality || '1080p Full HD',
         createdAt: data.createdAt || '',
         isCustom: true,
+        ...(Array.isArray(data.episodes) && data.episodes.length > 0 ? { episodes: data.episodes } : {}),
       });
     });
 
