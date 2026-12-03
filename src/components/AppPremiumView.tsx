@@ -61,6 +61,15 @@ export const AppPremiumView: React.FC = () => {
   const [volume, setVolume] = useState<number>(1.0);
   const [isMuted, setIsMuted] = useState<boolean>(false);
 
+  // Sync player stream settings to video element
+  useEffect(() => {
+    if (videoRef.current) {
+      videoRef.current.playbackRate = playbackSpeed;
+      videoRef.current.volume = volume;
+      videoRef.current.muted = isMuted;
+    }
+  }, [playbackSpeed, volume, isMuted, activeVideo]);
+
   // Load Premium Apps
   const loadApps = async () => {
     setLoadingApps(true);
@@ -81,28 +90,36 @@ export const AppPremiumView: React.FC = () => {
       const res = await fetchAdultVideos(query);
       if (res.success) {
         setVideos(res.videos);
+        return res.videos;
       }
     } catch (e) {
       console.error('Error fetching videos:', e);
     } finally {
       setLoadingVideos(false);
     }
+    return [] as AdultVideoItem[];
   };
 
   useEffect(() => {
     loadApps();
-    loadVideos();
 
-    // Check if URL has a specific video or app query parameter
     const params = new URLSearchParams(window.location.search);
     const videoParam = params.get('v') || params.get('video');
     const appParam = params.get('app') || params.get('appId');
-    if (videoParam) {
-      setActiveSection('videos');
-    } else if (appParam) {
-      setActiveSection('apps');
-      setAppSearch(appParam);
-    }
+
+    loadVideos().then((loadedVideos) => {
+      if (videoParam) {
+        setActiveSection('videos');
+        const matched = loadedVideos.find((v) => v.id === videoParam);
+        if (matched) {
+          setActiveVideo(matched);
+          incrementAdultVideoViews(matched.id);
+        }
+      } else if (appParam) {
+        setActiveSection('apps');
+        setAppSearch(appParam);
+      }
+    });
   }, []);
 
   // Filtered Apps
@@ -155,14 +172,14 @@ export const AppPremiumView: React.FC = () => {
     const shareUrl = `${origin}/adult.html?app=${encodeURIComponent(app.name)}`;
     const shareData = {
       title: `${app.name} - App Premium | BMW CINEMA`,
-      text: `Pakua ${app.name} (${app.version || 'VIP Mod'}) bure kwenye BMW CINEMA App Premium:`,
+      text: `Download ${app.name} (${app.version || 'VIP Mod'}) free on BMW CINEMA App Premium:`,
       url: shareUrl,
     };
 
     if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
       try {
         await navigator.share(shareData);
-        setShareToast(`App "${app.name}" imeshirikiwa kwa mafanikio!`);
+        setShareToast(`App "${app.name}" shared successfully!`);
         setTimeout(() => setShareToast(null), 3000);
         return;
       } catch (e: any) {
@@ -173,7 +190,7 @@ export const AppPremiumView: React.FC = () => {
     try {
       await navigator.clipboard.writeText(shareUrl);
       setCopiedAppId(app.id);
-      setShareToast(`Link ya "${app.name}" imenakiliwa! Shiriki popote: ${shareUrl}`);
+      setShareToast(`Link for "${app.name}" copied! Share anywhere: ${shareUrl}`);
       setTimeout(() => {
         setCopiedAppId(null);
         setShareToast(null);
@@ -188,14 +205,14 @@ export const AppPremiumView: React.FC = () => {
     const shareUrl = `${window.location.origin}/adult.html`;
     const shareData = {
       title: 'App Premium - BMW CINEMA',
-      text: 'Pakua verified VIP Android & iOS APK applications na unlocked mods bure kwenye BMW CINEMA App Premium:',
+      text: 'Download verified VIP Android & iOS APK applications and unlocked mods free on BMW CINEMA App Premium:',
       url: shareUrl,
     };
 
     if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
       try {
         await navigator.share(shareData);
-        setShareToast('Ukurasa wa App Premium umeshirikiwa kwa mafanikio!');
+        setShareToast('App Premium page shared successfully!');
         setTimeout(() => setShareToast(null), 3000);
         return;
       } catch (e: any) {
@@ -205,7 +222,7 @@ export const AppPremiumView: React.FC = () => {
 
     try {
       await navigator.clipboard.writeText(shareUrl);
-      setShareToast('Link ya App Premium imenakiliwa!');
+      setShareToast('App Premium link copied!');
       setTimeout(() => setShareToast(null), 3000);
     } catch (e) {
       // ignore
@@ -217,7 +234,7 @@ export const AppPremiumView: React.FC = () => {
     try {
       await navigator.clipboard.writeText(app.downloadUrl);
       setCopiedAppId(app.id);
-      setShareToast(`Download link ya "${app.name}" imenakiliwa!`);
+      setShareToast(`Download link for "${app.name}" copied!`);
       setTimeout(() => {
         setCopiedAppId(null);
         setShareToast(null);
@@ -236,10 +253,27 @@ export const AppPremiumView: React.FC = () => {
     );
   };
 
-  // Copy Video Link
+  // Share Protected Website Video Player Link (never reveals raw uploaded URL)
   const handleCopyVideoLink = async (video: AdultVideoItem) => {
+    const shareUrl = `${window.location.origin}/adult.html?v=${encodeURIComponent(video.id)}`;
+    const shareData = {
+      title: `${video.title} - BMW CINEMA`,
+      text: `Watch "${video.title}" on BMW CINEMA:`,
+      url: shareUrl,
+    };
+
+    if (navigator.share && navigator.canShare && navigator.canShare(shareData)) {
+      try {
+        await navigator.share(shareData);
+        setShareToast(`Video "${video.title}" shared!`);
+        setTimeout(() => setShareToast(null), 3000);
+        return;
+      } catch (e: any) {
+        if (e?.name === 'AbortError') return;
+      }
+    }
+
     try {
-      const shareUrl = `${window.location.origin}/adult.html?v=${encodeURIComponent(video.id)}`;
       await navigator.clipboard.writeText(shareUrl);
       setCopiedVideoId(video.id);
       setShareToast(`Video link copied! Share anywhere: ${shareUrl}`);
@@ -509,6 +543,96 @@ export const AppPremiumView: React.FC = () => {
                 />
               </div>
 
+              {/* Video Stream Settings Bar */}
+              <div className="bg-[#0d0d0d] border border-zinc-800 rounded-2xl p-3 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowSettings((s) => !s)}
+                    className="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-xs font-bold text-white transition cursor-pointer"
+                  >
+                    <Sliders className="w-3.5 h-3.5 text-[#ff6b35]" />
+                    <span>Stream Settings</span>
+                  </button>
+
+                  <div className="flex flex-wrap items-center gap-2 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setIsMuted((m) => !m)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 font-semibold cursor-pointer"
+                      title={isMuted ? 'Unmute' : 'Mute'}
+                    >
+                      {isMuted ? (
+                        <VolumeX className="w-3.5 h-3.5 text-red-400" />
+                      ) : (
+                        <Volume2 className="w-3.5 h-3.5 text-emerald-400" />
+                      )}
+                      <span>{isMuted ? 'Muted' : `${Math.round(volume * 100)}%`}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setIsLooping((l) => !l)}
+                      className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl font-semibold cursor-pointer transition ${
+                        isLooping
+                          ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40'
+                          : 'bg-zinc-800 text-gray-300 hover:text-white'
+                      }`}
+                    >
+                      <Repeat className="w-3.5 h-3.5" />
+                      <span>Loop: {isLooping ? 'ON' : 'OFF'}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setVideoFit((f) => (f === 'contain' ? 'cover' : 'contain'))}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 font-semibold cursor-pointer"
+                    >
+                      <span>Fit: {videoFit === 'contain' ? 'Normal' : 'Fill'}</span>
+                    </button>
+                  </div>
+                </div>
+
+                {showSettings && (
+                  <div className="pt-2 border-t border-zinc-800 flex flex-wrap items-center justify-between gap-4 text-xs">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-gray-400 font-semibold">Playback Speed:</span>
+                      {[0.5, 0.75, 1, 1.25, 1.5, 2].map((spd) => (
+                        <button
+                          key={spd}
+                          type="button"
+                          onClick={() => setPlaybackSpeed(spd)}
+                          className={`px-2.5 py-1 rounded-lg font-bold transition cursor-pointer ${
+                            playbackSpeed === spd
+                              ? 'bg-[#ff6b35] text-black'
+                              : 'bg-zinc-800 text-gray-300 hover:text-white'
+                          }`}
+                        >
+                          {spd}x
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <span className="text-gray-400 font-semibold">Volume:</span>
+                      <input
+                        type="range"
+                        min={0}
+                        max={1}
+                        step={0.05}
+                        value={isMuted ? 0 : volume}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          setVolume(val);
+                          if (val > 0 && isMuted) setIsMuted(false);
+                        }}
+                        className="accent-[#ff6b35] w-24 cursor-pointer"
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
               {/* Video Title and Stats */}
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
@@ -525,7 +649,7 @@ export const AppPremiumView: React.FC = () => {
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
                   <button
                     type="button"
                     onClick={() => handleCopyVideoLink(activeVideo)}

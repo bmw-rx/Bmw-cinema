@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   ShieldAlert,
   ShieldCheck,
@@ -119,10 +119,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
   const [previewVideo, setPreviewVideo] = useState<AdultVideoItem | null>(null);
   const [copiedVideoId, setCopiedVideoId] = useState<string | null>(null);
   const [shareNotice, setShareNotice] = useState<string | null>(null);
+  const previewVideoRef = useRef<HTMLVideoElement | null>(null);
   const [previewSpeed, setPreviewSpeed] = useState<number>(1.0);
   const [previewLoop, setPreviewLoop] = useState<boolean>(false);
   const [previewFit, setVideoFit] = useState<'contain' | 'cover'>('contain');
   const [showPreviewSettings, setShowPreviewSettings] = useState<boolean>(false);
+
+  useEffect(() => {
+    if (previewVideoRef.current) {
+      previewVideoRef.current.playbackRate = previewSpeed;
+    }
+  }, [previewSpeed, previewVideo]);
 
   // Users data
   const [users, setUsers] = useState<UserProfileData[]>([]);
@@ -273,7 +280,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
         quality: newQuality.trim() || '1080p Full HD',
       });
       setCustomAdultVideos((prev) => [added, ...prev]);
-      setAddStatus({ success: true, message: 'Video published successfully to Adult Cinema!' });
+      setAddStatus({ success: true, message: 'Video published successfully!' });
       setNewTitle('');
       setNewVideoUrl('');
       setNewThumbnail('');
@@ -298,7 +305,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
    */
   const getWebsiteVideoShareUrl = (videoId: string) => {
     const origin = window.location.origin;
-    return `${origin}/?page=adult&v=${encodeURIComponent(videoId)}`;
+    return `${origin}/adult.html?v=${encodeURIComponent(videoId)}`;
   };
 
   const handleCopyVideoLink = async (video: AdultVideoItem) => {
@@ -651,41 +658,41 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
       </div>
 
       {/* Navigation Tabs */}
-      <div className="flex items-center gap-2 border-b border-zinc-800 pb-3 mb-6">
+      <div className="flex flex-wrap items-center gap-2 border-b border-zinc-800 pb-3 mb-6">
         <button
           onClick={() => setActiveTab('users')}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
+          className={`flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
             activeTab === 'users'
               ? 'bg-[#ff6b35] text-black shadow-md shadow-[#ff6b35]/20'
               : 'text-gray-400 hover:text-white hover:bg-zinc-800'
           }`}
         >
           <Users className="w-4 h-4" />
-          <span>Registered Users ({totalUsers})</span>
+          <span>Users ({totalUsers})</span>
         </button>
 
         <button
           onClick={() => setActiveTab('push')}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
+          className={`flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
             activeTab === 'push'
               ? 'bg-[#ff6b35] text-black shadow-md shadow-[#ff6b35]/20'
               : 'text-gray-400 hover:text-white hover:bg-zinc-800'
           }`}
         >
           <Send className="w-4 h-4" />
-          <span>Dispatch Push Notification</span>
+          <span>Push Notification</span>
         </button>
 
         <button
           onClick={() => setActiveTab('logs')}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
+          className={`flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
             activeTab === 'logs'
               ? 'bg-[#ff6b35] text-black shadow-md shadow-[#ff6b35]/20'
               : 'text-gray-400 hover:text-white hover:bg-zinc-800'
           }`}
         >
           <BellRing className="w-4 h-4" />
-          <span>History & Logs ({notifications.length})</span>
+          <span>Logs ({notifications.length})</span>
         </button>
 
         <button
@@ -693,7 +700,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
             setActiveTab('apps');
             loadAdminApps();
           }}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
+          className={`flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
             activeTab === 'apps'
               ? 'bg-[#ff6b35] text-black shadow-md shadow-[#ff6b35]/20'
               : 'text-gray-400 hover:text-white hover:bg-zinc-800'
@@ -708,14 +715,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
             setActiveTab('endpoint');
             loadCustomAdultVideos();
           }}
-          className={`flex items-center gap-2 px-5 py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
+          className={`flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
             activeTab === 'endpoint'
               ? 'bg-[#ff6b35] text-black shadow-md shadow-[#ff6b35]/20'
               : 'text-gray-400 hover:text-white hover:bg-zinc-800'
           }`}
         >
-          <Film className="w-4 h-4" />
-          <span>Videos & Streams ({customAdultVideos.length})</span>
+          <Video className="w-4 h-4" />
+          <span>Upload Video ({customAdultVideos.length})</span>
         </button>
       </div>
 
@@ -1276,16 +1283,45 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
             </div>
           )}
 
+          {/* Quick Switcher between Premium Apps & Upload Video */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#141416] border border-zinc-800 rounded-2xl p-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('apps');
+                  loadAdminApps();
+                }}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-800/80 hover:bg-zinc-700 text-gray-300 hover:text-white text-xs font-bold transition cursor-pointer"
+              >
+                <Smartphone className="w-3.5 h-3.5 text-[#ff6b35]" />
+                <span>Manage Apps ({premiumApps.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('endpoint');
+                  loadCustomAdultVideos();
+                }}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#ff6b35] text-black text-xs font-extrabold transition cursor-pointer shadow-md shadow-[#ff6b35]/20"
+              >
+                <Video className="w-3.5 h-3.5" />
+                <span>Upload Video ({customAdultVideos.length})</span>
+              </button>
+            </div>
+            <span className="text-[11px] text-gray-400 px-2">App Premium &rarr; Exclusive Videos</span>
+          </div>
+
           {/* Header & Quick Stats */}
           <div className="bg-[#141416] border border-zinc-800 rounded-2xl p-6 sm:p-8">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-5 mb-6">
               <div>
                 <h2 className="text-lg font-bold text-white flex items-center gap-2">
                   <Film className="w-5 h-5 text-[#ff6b35]" />
-                  <span>Adult Cinema Hub & View Analytics</span>
+                  <span>Upload Video & Stream Analytics</span>
                 </h2>
                 <p className="text-xs text-gray-400 mt-1">
-                  Upload custom videos with direct video links and thumbnails, monitor real-time views, and manage media feeds.
+                  Upload videos with direct video links and thumbnails, monitor real-time views, and manage stream feeds.
                 </p>
               </div>
 
@@ -1306,7 +1342,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black text-xs font-bold transition shadow-md shadow-[#ff6b35]/20"
                 >
-                  <span>Open Adult Page</span>
+                  <span>Open App Premium</span>
                   <ExternalLink className="w-3.5 h-3.5" />
                 </a>
               </div>
@@ -1472,7 +1508,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                   className="px-6 py-3 rounded-xl bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] hover:from-[#e55a2b] hover:to-[#ff6b35] text-black font-extrabold text-xs uppercase tracking-wider transition-all shadow-lg shadow-[#ff6b35]/20 flex items-center gap-2 cursor-pointer disabled:opacity-50"
                 >
                   <Plus className="w-4 h-4" />
-                  <span>{addingVideo ? 'Publishing Video...' : 'Publish Video to Adult Cinema'}</span>
+                  <span>{addingVideo ? 'Publishing Video...' : 'Publish Video'}</span>
                 </button>
               </div>
 
@@ -1785,14 +1821,66 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                   </button>
                 </div>
 
-                <div className="px-4">
+                <div className="px-4 space-y-3">
                   <div className="relative aspect-video bg-black rounded-xl overflow-hidden">
                     <video
+                      ref={previewVideoRef}
                       src={previewVideo.downloadUrl}
                       controls
                       autoPlay
-                      className="w-full h-full object-contain"
+                      loop={previewLoop}
+                      className={`w-full h-full ${previewFit === 'cover' ? 'object-cover' : 'object-contain'}`}
                     />
+                  </div>
+
+                  {/* Stream Settings Controls */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-[#1a1a1d] border border-zinc-800 rounded-xl p-2.5 text-xs">
+                    <button
+                      type="button"
+                      onClick={() => setShowPreviewSettings((prev) => !prev)}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-gray-200 font-semibold cursor-pointer"
+                    >
+                      <Sliders className="w-3.5 h-3.5 text-[#ff6b35]" />
+                      <span>Stream Settings</span>
+                    </button>
+
+                    <div className={`${showPreviewSettings ? 'flex' : 'hidden sm:flex'} flex-wrap items-center gap-2`}>
+                        <div className="flex items-center gap-1">
+                          <span className="text-[11px] text-gray-400">Speed:</span>
+                          {[0.75, 1, 1.25, 1.5, 2].map((spd) => (
+                            <button
+                              key={spd}
+                              type="button"
+                              onClick={() => setPreviewSpeed(spd)}
+                              className={`px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${
+                                previewSpeed === spd ? 'bg-[#ff6b35] text-black' : 'bg-zinc-800 text-gray-300 hover:text-white'
+                              }`}
+                            >
+                              {spd}x
+                            </button>
+                          ))}
+                        </div>
+
+                        <button
+                          type="button"
+                          onClick={() => setPreviewLoop((l) => !l)}
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold cursor-pointer ${
+                            previewLoop ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/40' : 'bg-zinc-800 text-gray-300'
+                          }`}
+                        >
+                          <Repeat className="w-3 h-3" />
+                          <span>Loop: {previewLoop ? 'ON' : 'OFF'}</span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => setVideoFit((f) => (f === 'contain' ? 'cover' : 'contain'))}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 text-gray-300 hover:text-white text-[11px] font-bold cursor-pointer"
+                        >
+                          <Tv className="w-3 h-3 text-[#ff6b35]" />
+                          <span>Fit: {previewFit === 'contain' ? 'Normal' : 'Fill'}</span>
+                        </button>
+                      </div>
                   </div>
                 </div>
 
@@ -1842,13 +1930,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                     </button>
 
                     <a
-                      href={`/?page=adult&v=${encodeURIComponent(previewVideo.id)}`}
+                      href={`/adult.html?v=${encodeURIComponent(previewVideo.id)}`}
                       target="_blank"
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black text-xs font-bold transition cursor-pointer shadow-md shadow-[#ff6b35]/20"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      <span>Watch in Adult Cinema</span>
+                      <span>Open Video Player</span>
                     </a>
                   </div>
                 </div>
@@ -1863,6 +1951,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
       {/* ======================================================== */}
       {activeTab === 'apps' && (
         <div className="space-y-6">
+          {/* Quick Switcher between Premium Apps & Upload Video */}
+          <div className="flex flex-wrap items-center justify-between gap-3 bg-[#141416] border border-zinc-800 rounded-2xl p-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('apps');
+                  loadAdminApps();
+                }}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-[#ff6b35] text-black text-xs font-extrabold transition cursor-pointer shadow-md shadow-[#ff6b35]/20"
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Manage Apps ({premiumApps.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('endpoint');
+                  loadCustomAdultVideos();
+                }}
+                className="flex items-center gap-2 px-4 py-2 rounded-xl bg-zinc-800/80 hover:bg-[#ff6b35] text-gray-200 hover:text-black text-xs font-bold transition cursor-pointer border border-zinc-700"
+              >
+                <Video className="w-3.5 h-3.5 text-[#ff6b35]" />
+                <span>Upload Video ({customAdultVideos.length})</span>
+              </button>
+            </div>
+            <span className="text-[11px] text-gray-400 px-2">App Premium &amp; Video Manager</span>
+          </div>
+
           {/* Header & KPI Card */}
           <div className="bg-[#141416] border border-zinc-800 rounded-2xl p-6 sm:p-8 space-y-4">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-zinc-800 pb-4">
@@ -1882,7 +1999,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                 </p>
               </div>
 
-              <div className="flex items-center gap-3">
+              <div className="flex flex-wrap items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveTab('endpoint');
+                    loadCustomAdultVideos();
+                  }}
+                  className="px-4 py-2 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black text-xs font-extrabold transition flex items-center gap-1.5 cursor-pointer shadow-md shadow-[#ff6b35]/20"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>Upload Video</span>
+                </button>
+
                 <a
                   href="adult.html"
                   target="_blank"
