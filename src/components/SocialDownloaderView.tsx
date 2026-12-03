@@ -27,6 +27,7 @@ export const SocialDownloaderView: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [downloadProgress, setDownloadProgress] = useState<number | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
 
   // Quick paste from clipboard
@@ -85,109 +86,158 @@ export const SocialDownloaderView: React.FC = () => {
     return 'video/mp4';
   };
 
-  const isHtmlOrJsonBlob = async (blob: Blob): Promise<boolean> => {
-    const type = (blob.type || '').toLowerCase();
-    if (type.includes('text/html') || type.includes('application/json') || type.includes('text/plain')) {
-      return true;
-    }
+  const isHtmlOrJsonBytes = (bytes: Uint8Array): boolean => {
     try {
-      const headText = (await blob.slice(0, 96).text()).trimStart().toLowerCase();
-      if (
-        headText.startsWith('<!doctype') ||
-        headText.startsWith('<html') ||
-        headText.startsWith('<head') ||
-        headText.startsWith('{')
-      ) {
-        return true;
-      }
+      const sample = new TextDecoder('utf-8', { fatal: false })
+        .decode(bytes.slice(0, 96))
+        .trimStart()
+        .toLowerCase();
+      return (
+        sample.startsWith('<!doctype') ||
+        sample.startsWith('<html') ||
+        sample.startsWith('<head') ||
+        sample.startsWith('{')
+      );
     } catch {
-      // ignore
+      return false;
     }
-    return false;
+  };
+
+  const fetchVerifiedMediaBlob = async (
+    fetchUrl: string,
+    forcedMime: string,
+    options: RequestInit,
+    requireProxyHeader: boolean
+  ): Promise<Blob | null> => {
+    const controller = new AbortController();
+    const connectTimer = setTimeout(() => controller.abort(), 15000);
+
+    try {
+      const res = await fetch(fetchUrl, { ...options, signal: controller.signal });
+      clearTimeout(connectTimer);
+
+      if (!res.ok) return null;
+      if (requireProxyHeader && res.headers.get('x-download-proxy') !== '1') {
+        return null;
+      }
+
+      const cType = (res.headers.get('content-type') || '').toLowerCase();
+      if (cType.includes('text/html') || cType.includes('application/json') || cType.includes('text/plain')) {
+        return null;
+      }
+
+      const contentLength = Number(res.headers.get('content-length') || 0);
+      if (res.body && typeof res.body.getReader === 'function') {
+        const reader = res.body.getReader();
+        const chunks: BlobPart[] = [];
+        let received = 0;
+        let checkedFirstChunk = false;
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          if (!value || value.length === 0) continue;
+
+          if (!checkedFirstChunk) {
+            checkedFirstChunk = true;
+            if (isHtmlOrJsonBytes(value)) {
+              try {
+                await reader.cancel();
+              } catch {}
+              return null;
+            }
+          }
+
+          chunks.push(new Uint8Array(value));
+          received += value.length;
+          if (contentLength > 0) {
+            setDownloadProgress(Math.min(99, Math.round((received / contentLength) * 100)));
+          }
+        }
+
+        if (received <= 1024) return null;
+        return new Blob(chunks, { type: forcedMime });
+      }
+
+      const rawBlob = await res.blob();
+      if (rawBlob.size <= 1024) return null;
+      const headBuf = new Uint8Array(await rawBlob.slice(0, 96).arrayBuffer());
+      if (isHtmlOrJsonBytes(headBuf)) return null;
+      return new Blob([rawBlob], { type: forcedMime });
+    } catch {
+      clearTimeout(connectTimer);
+      return null;
+    }
+  };
+
+  const triggerBlobSave = (blob: Blob, filename: string) => {
+    const blobUrl = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = blobUrl;
+    link.download = filename;
+    link.style.display = 'none';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 60000);
   };
 
   const handleDirectDownload = async (
-    e: React.MouseEvent,
     mediaUrl: string,
     filename: string,
     id: string,
     mediaType: 'video' | 'audio' | 'image' = 'video',
     ext: string = 'mp4'
   ) => {
-    e.preventDefault();
     setDownloadingId(id);
+    setDownloadProgress(null);
     setError(null);
 
     const safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_') || `video.${ext}`;
     const proxyUrl = getDownloadProxyUrl(mediaUrl, safeFilename);
     const forcedMime = getExpectedMimeType(mediaType, ext);
 
-    // Step 1: Probe server-side attachment proxy (/api/download-file) via HEAD
-    // If active and upstream returns verified real media (not HTML), trigger native browser download
-    // so Android/iOS/Desktop saves a real .mp4/.mp3 file directly to Downloads & Gallery.
-    try {
-      const headController = new AbortController();
-      const headTimer = setTimeout(() => headController.abort(), 8000);
-      const probeRes = await fetch(proxyUrl, {
-        method: 'HEAD',
-        signal: headController.signal,
-      });
-      clearTimeout(headTimer);
-
-      if (probeRes.ok && probeRes.headers.get('x-download-proxy') === '1') {
-        const link = document.createElement('a');
-        link.href = proxyUrl;
-        link.download = safeFilename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => setDownloadingId(null), 1500);
-        return;
-      }
-    } catch (err) {
-      // Proxy unavailable or probe timed out, try direct CORS fetch below
+    // Step 1: Try authenticated in-page proxy first (/api/download-file) using same-origin cookies
+    // Never navigates the browser to /api/download-file so Android DownloadManager never hits Google 403
+    const proxyBlob = await fetchVerifiedMediaBlob(
+      proxyUrl,
+      forcedMime,
+      { credentials: 'same-origin' },
+      true
+    );
+    if (proxyBlob) {
+      triggerBlobSave(proxyBlob, safeFilename);
+      setDownloadingId(null);
+      setDownloadProgress(null);
+      return;
     }
 
-    // Step 2: Direct CORS fetch with strict media validation & forced video/mp4 MIME type
-    try {
-      const controller = new AbortController();
-      const headerTimeout = setTimeout(() => controller.abort(), 12000);
-      const res = await fetch(mediaUrl, { mode: 'cors', signal: controller.signal });
-      clearTimeout(headerTimeout);
-
-      const cType = (res.headers.get('content-type') || '').toLowerCase();
-      if (res.ok && !cType.includes('text/html') && !cType.includes('application/json')) {
-        const rawBlob = await res.blob();
-        const invalidContent = await isHtmlOrJsonBlob(rawBlob);
-        if (!invalidContent && rawBlob.size > 1024) {
-          const typedBlob = new Blob([rawBlob], { type: forcedMime });
-          const blobUrl = window.URL.createObjectURL(typedBlob);
-          const link = document.createElement('a');
-          link.href = blobUrl;
-          link.download = safeFilename;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          setTimeout(() => window.URL.revokeObjectURL(blobUrl), 30000);
-          setDownloadingId(null);
-          return;
-        }
-      }
-    } catch (err) {
-      // Direct CORS blocked, fall back to direct CDN link
+    // Step 2: Try direct CORS fetch with verified media bytes & forced video/mp4 MIME type
+    const corsBlob = await fetchVerifiedMediaBlob(mediaUrl, forcedMime, { mode: 'cors' }, false);
+    if (corsBlob) {
+      triggerBlobSave(corsBlob, safeFilename);
+      setDownloadingId(null);
+      setDownloadProgress(null);
+      return;
     }
 
-    // Step 3: Direct media CDN trigger (never falls back to SPA index.html)
-    const link = document.createElement('a');
-    link.href = mediaUrl;
-    link.download = safeFilename;
-    link.target = '_blank';
-    link.rel = 'noopener noreferrer';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
+    // Step 3: Only open direct non-Google CDN links in a new tab if in-page fetch failed
+    const lowerUrl = mediaUrl.toLowerCase();
+    if (!lowerUrl.includes('googlevideo.com') && !lowerUrl.includes('/api/')) {
+      const link = document.createElement('a');
+      link.href = mediaUrl;
+      link.download = safeFilename;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+    } else {
+      setError('Imeshindwa kupakua video moja kwa moja kutoka kwenye link hii. Jaribu chaguo lingine au bonyeza Copy Link.');
+    }
 
-    setTimeout(() => setDownloadingId(null), 1500);
+    setDownloadingId(null);
+    setDownloadProgress(null);
   };
 
   const handleCopyLink = async (targetUrl: string, id: string) => {
@@ -408,21 +458,28 @@ export const SocialDownloaderView: React.FC = () => {
                           const targetFilename = `${baseTitle}.${fileExt}`;
 
                           return (
-                            <a
-                              href={opt.url}
-                              download={targetFilename}
-                              onClick={(e) =>
-                                handleDirectDownload(e, opt.url, targetFilename, opt.id, opt.type, fileExt)
+                            <button
+                              type="button"
+                              disabled={downloadingId !== null}
+                              onClick={() =>
+                                handleDirectDownload(opt.url, targetFilename, opt.id, opt.type, fileExt)
                               }
-                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black font-extrabold text-xs transition cursor-pointer shadow-md shadow-[#ff6b35]/20 text-decoration-none select-none"
+                              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] disabled:opacity-60 text-black font-extrabold text-xs transition cursor-pointer shadow-md shadow-[#ff6b35]/20 select-none"
                             >
                               {downloadingId === opt.id ? (
-                                <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                                <>
+                                  <div className="w-3.5 h-3.5 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                                  <span>
+                                    {downloadProgress !== null ? `${downloadProgress}%` : 'Downloading...'}
+                                  </span>
+                                </>
                               ) : (
-                                <Download className="w-3.5 h-3.5" />
+                                <>
+                                  <Download className="w-3.5 h-3.5" />
+                                  <span>Download</span>
+                                </>
                               )}
-                              <span>Download</span>
-                            </a>
+                            </button>
                           );
                         })()}
                       </div>
