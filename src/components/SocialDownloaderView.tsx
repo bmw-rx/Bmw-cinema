@@ -27,6 +27,7 @@ export const SocialDownloaderView: React.FC = () => {
   const [error, setError] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   const [downloadingId, setDownloadingId] = useState<string | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
 
   // Quick paste from clipboard
   const handlePaste = async () => {
@@ -56,6 +57,7 @@ export const SocialDownloaderView: React.FC = () => {
     setLoading(true);
     setError(null);
     setResult(null);
+    setPreviewFailed(false);
 
     try {
       const data = await resolveSocialMediaDownload(url.trim());
@@ -75,69 +77,109 @@ export const SocialDownloaderView: React.FC = () => {
     return `/api/download-file?url=${encodeURIComponent(mediaUrl)}&filename=${encodeURIComponent(filename)}`;
   };
 
+  const getExpectedMimeType = (mediaType: 'video' | 'audio' | 'image', ext: string) => {
+    if (mediaType === 'audio' || ext === 'mp3' || ext === 'm4a') return 'audio/mpeg';
+    if (mediaType === 'image' || ext === 'jpg' || ext === 'jpeg') return 'image/jpeg';
+    if (ext === 'png') return 'image/png';
+    if (ext === 'webp') return 'image/webp';
+    return 'video/mp4';
+  };
+
+  const isHtmlOrJsonBlob = async (blob: Blob): Promise<boolean> => {
+    const type = (blob.type || '').toLowerCase();
+    if (type.includes('text/html') || type.includes('application/json') || type.includes('text/plain')) {
+      return true;
+    }
+    try {
+      const headText = (await blob.slice(0, 96).text()).trimStart().toLowerCase();
+      if (
+        headText.startsWith('<!doctype') ||
+        headText.startsWith('<html') ||
+        headText.startsWith('<head') ||
+        headText.startsWith('{')
+      ) {
+        return true;
+      }
+    } catch {
+      // ignore
+    }
+    return false;
+  };
+
   const handleDirectDownload = async (
     e: React.MouseEvent,
     mediaUrl: string,
     filename: string,
-    id: string
+    id: string,
+    mediaType: 'video' | 'audio' | 'image' = 'video',
+    ext: string = 'mp4'
   ) => {
     e.preventDefault();
     setDownloadingId(id);
+    setError(null);
 
-    const safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_') || 'video.mp4';
+    const safeFilename = filename.replace(/[^a-zA-Z0-9._-]/g, '_') || `video.${ext}`;
     const proxyUrl = getDownloadProxyUrl(mediaUrl, safeFilename);
+    const forcedMime = getExpectedMimeType(mediaType, ext);
 
+    // Step 1: Probe server-side attachment proxy (/api/download-file) via HEAD
+    // If active and upstream returns verified real media (not HTML), trigger native browser download
+    // so Android/iOS/Desktop saves a real .mp4/.mp3 file directly to Downloads & Gallery.
     try {
-      // Step 1: Direct CDN Blob fetch (Instant download with exact custom filename)
+      const headController = new AbortController();
+      const headTimer = setTimeout(() => headController.abort(), 8000);
+      const probeRes = await fetch(proxyUrl, {
+        method: 'HEAD',
+        signal: headController.signal,
+      });
+      clearTimeout(headTimer);
+
+      if (probeRes.ok && probeRes.headers.get('x-download-proxy') === '1') {
+        const link = document.createElement('a');
+        link.href = proxyUrl;
+        link.download = safeFilename;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        setTimeout(() => setDownloadingId(null), 1500);
+        return;
+      }
+    } catch (err) {
+      // Proxy unavailable or probe timed out, try direct CORS fetch below
+    }
+
+    // Step 2: Direct CORS fetch with strict media validation & forced video/mp4 MIME type
+    try {
       const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 4000);
+      const headerTimeout = setTimeout(() => controller.abort(), 12000);
       const res = await fetch(mediaUrl, { mode: 'cors', signal: controller.signal });
-      clearTimeout(timeout);
+      clearTimeout(headerTimeout);
 
-      if (res.ok) {
-        const blob = await res.blob();
-        const blobUrl = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = safeFilename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 20000);
-        setDownloadingId(null);
-        return;
+      const cType = (res.headers.get('content-type') || '').toLowerCase();
+      if (res.ok && !cType.includes('text/html') && !cType.includes('application/json')) {
+        const rawBlob = await res.blob();
+        const invalidContent = await isHtmlOrJsonBlob(rawBlob);
+        if (!invalidContent && rawBlob.size > 1024) {
+          const typedBlob = new Blob([rawBlob], { type: forcedMime });
+          const blobUrl = window.URL.createObjectURL(typedBlob);
+          const link = document.createElement('a');
+          link.href = blobUrl;
+          link.download = safeFilename;
+          document.body.appendChild(link);
+          link.click();
+          document.body.removeChild(link);
+          setTimeout(() => window.URL.revokeObjectURL(blobUrl), 30000);
+          setDownloadingId(null);
+          return;
+        }
       }
     } catch (err) {
-      // Direct CORS blocked, proceed to server attachment proxy
+      // Direct CORS blocked, fall back to direct CDN link
     }
 
-    try {
-      // Step 2: Server attachment proxy blob
-      const controller = new AbortController();
-      const timeout = setTimeout(() => controller.abort(), 6000);
-      const res = await fetch(proxyUrl, { signal: controller.signal });
-      clearTimeout(timeout);
-
-      if (res.ok) {
-        const blob = await res.blob();
-        const blobUrl = window.URL.createObjectURL(blob);
-        const link = document.createElement('a');
-        link.href = blobUrl;
-        link.download = safeFilename;
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        setTimeout(() => window.URL.revokeObjectURL(blobUrl), 20000);
-        setDownloadingId(null);
-        return;
-      }
-    } catch (err) {
-      // Fallback to direct navigation trigger
-    }
-
-    // Step 3: Direct attachment trigger
+    // Step 3: Direct media CDN trigger (never falls back to SPA index.html)
     const link = document.createElement('a');
-    link.href = proxyUrl;
+    link.href = mediaUrl;
     link.download = safeFilename;
     link.target = '_blank';
     link.rel = 'noopener noreferrer';
@@ -145,7 +187,7 @@ export const SocialDownloaderView: React.FC = () => {
     link.click();
     document.body.removeChild(link);
 
-    setTimeout(() => setDownloadingId(null), 2000);
+    setTimeout(() => setDownloadingId(null), 1500);
   };
 
   const handleCopyLink = async (targetUrl: string, id: string) => {
@@ -253,10 +295,20 @@ export const SocialDownloaderView: React.FC = () => {
       {result && (
         <div className="bg-[#141416] border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl animate-fade-in space-y-6 p-6 sm:p-8">
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-            {/* Thumbnail Preview (`thumbs`) */}
+            {/* Video Preview Player with Thumbnail Fallback */}
             <div className="md:col-span-5">
               <div className="relative aspect-video w-full rounded-2xl overflow-hidden bg-black border border-zinc-800 group shadow-lg">
-                {result.thumbnail ? (
+                {result.previewVideoUrl && !previewFailed ? (
+                  <video
+                    src={result.previewVideoUrl}
+                    poster={result.thumbnail || undefined}
+                    controls
+                    playsInline
+                    preload="metadata"
+                    onError={() => setPreviewFailed(true)}
+                    className="w-full h-full object-contain bg-black"
+                  />
+                ) : result.thumbnail ? (
                   <img
                     src={result.thumbnail}
                     alt={result.title}
@@ -268,12 +320,12 @@ export const SocialDownloaderView: React.FC = () => {
                   </div>
                 )}
 
-                <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-md text-[10px] font-extrabold text-[#ff6b35] uppercase tracking-wider border border-zinc-800">
+                <div className="absolute top-2.5 left-2.5 px-2.5 py-1 rounded-lg bg-black/80 backdrop-blur-md text-[10px] font-extrabold text-[#ff6b35] uppercase tracking-wider border border-zinc-800 pointer-events-none">
                   {result.platform}
                 </div>
 
                 {result.duration && (
-                  <div className="absolute bottom-2.5 right-2.5 px-2 py-0.5 rounded bg-black/80 text-[10px] text-white font-mono">
+                  <div className="absolute top-2.5 right-2.5 px-2 py-0.5 rounded bg-black/80 text-[10px] text-white font-mono pointer-events-none">
                     {result.duration}
                   </div>
                 )}
@@ -350,17 +402,17 @@ export const SocialDownloaderView: React.FC = () => {
                               .slice(0, 35)
                               .replace(/[^a-zA-Z0-9]/g, '_')
                               .replace(/^_+|_+$/g, '') || 'video';
+                          const rawExt = (opt.ext || '').toLowerCase().replace(/[^a-z0-9]/g, '');
                           const fileExt =
-                            opt.ext || (opt.type === 'audio' ? 'mp3' : opt.type === 'image' ? 'jpg' : 'mp4');
+                            rawExt || (opt.type === 'audio' ? 'mp3' : opt.type === 'image' ? 'jpg' : 'mp4');
                           const targetFilename = `${baseTitle}.${fileExt}`;
-                          const proxyHref = getDownloadProxyUrl(opt.url, targetFilename);
 
                           return (
                             <a
-                              href={proxyHref}
+                              href={opt.url}
                               download={targetFilename}
                               onClick={(e) =>
-                                handleDirectDownload(e, opt.url, targetFilename, opt.id)
+                                handleDirectDownload(e, opt.url, targetFilename, opt.id, opt.type, fileExt)
                               }
                               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black font-extrabold text-xs transition cursor-pointer shadow-md shadow-[#ff6b35]/20 text-decoration-none select-none"
                             >

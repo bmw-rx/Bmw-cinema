@@ -100,131 +100,318 @@ export default defineConfig(() => {
       {
         name: 'social-downloader-proxy',
         configureServer(server) {
-          server.middlewares.use('/api/downloader', async (req, res) => {
-            try {
-              const urlObj = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
-              const targetUrl = urlObj.searchParams.get('url');
-              if (!targetUrl) {
-                res.statusCode = 400;
-                res.setHeader('Content-Type', 'application/json');
-                res.end(JSON.stringify({ success: false, error: 'URL parameter is required' }));
-                return;
-              }
-
-              // 1. Try primary requested API
-              const primaryApi = `https://api.ikyyxd.my.id/download/all-in-one?url=${encodeURIComponent(targetUrl)}`;
+          const registerMiddlewares = (middlewares: any) => {
+            middlewares.use('/api/downloader', async (req: any, res: any) => {
               try {
-                const apiRes = await fetch(primaryApi, {
-                  headers: {
-                    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                    Accept: 'application/json, text/plain, */*',
-                  },
-                });
-                const text = await apiRes.text();
-                if (text && !text.trim().startsWith('<')) {
-                  const data = JSON.parse(text);
-                  if (data.status !== false && !data.error?.includes('Blocked')) {
-                    res.statusCode = 200;
-                    res.setHeader('Content-Type', 'application/json');
-                    res.end(text);
-                    return;
+                const urlObj = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
+                const targetUrl = urlObj.searchParams.get('url');
+                if (!targetUrl) {
+                  res.statusCode = 400;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ success: false, error: 'URL parameter is required' }));
+                  return;
+                }
+
+                const lowerTarget = targetUrl.toLowerCase();
+                const dcHeaders = {
+                  'X-API-Key': 'dc_live_StN6vUfPUWD51DmXqxBu6tj7snF9Ni4O',
+                  Accept: 'application/json, text/plain, */*',
+                };
+
+                // 1. TikTok: Use TikWM HD first (reliable real MP4 streams)
+                if (lowerTarget.includes('tiktok.com') || lowerTarget.includes('douyin')) {
+                  try {
+                    const tikRes = await fetch(
+                      `https://www.tikwm.com/api/?url=${encodeURIComponent(targetUrl)}&hd=1`
+                    );
+                    const tikText = await tikRes.text();
+                    if (tikText && !tikText.trim().startsWith('<')) {
+                      const tikData = JSON.parse(tikText);
+                      if (tikData.code === 0 && tikData.data) {
+                        res.statusCode = 200;
+                        res.setHeader('Content-Type', 'application/json');
+                        res.end(tikText);
+                        return;
+                      }
+                    }
+                  } catch (e) {
+                    // fall through
                   }
                 }
-              } catch (e) {
-                // fall through
-              }
 
-              // 2. Special handler for TikTok if primary blocked
-              if (targetUrl.includes('tiktok.com') || targetUrl.includes('douyin')) {
+                // 2. Facebook: Use David Cyril Facebook endpoint (returns downloads.hd / downloads.sd)
+                if (
+                  lowerTarget.includes('facebook.com') ||
+                  lowerTarget.includes('fb.watch') ||
+                  lowerTarget.includes('fb.me')
+                ) {
+                  try {
+                    const fbRes = await fetch(
+                      `https://apis.davidcyriltech.my.id/facebook?url=${encodeURIComponent(targetUrl)}`,
+                      { headers: dcHeaders }
+                    );
+                    const fbText = await fbRes.text();
+                    if (fbRes.ok && fbText && !fbText.trim().startsWith('<')) {
+                      const fbData = JSON.parse(fbText);
+                      if (fbData.success && fbData.result) {
+                        res.statusCode = 200;
+                        res.setHeader('Content-Type', 'application/json');
+                        res.end(fbText);
+                        return;
+                      }
+                    }
+                  } catch (e) {
+                    // fall through
+                  }
+                }
+
+                // 3. YouTube: Use David Cyril ytmp4 endpoint
+                if (lowerTarget.includes('youtube.com') || lowerTarget.includes('youtu.be')) {
+                  try {
+                    const ytRes = await fetch(
+                      `https://apis.davidcyriltech.my.id/download/ytmp4?url=${encodeURIComponent(targetUrl)}`,
+                      { headers: dcHeaders }
+                    );
+                    const ytText = await ytRes.text();
+                    if (ytRes.ok && ytText && !ytText.trim().startsWith('<')) {
+                      const ytData = JSON.parse(ytText);
+                      if (ytData.success && ytData.result?.download_url) {
+                        res.statusCode = 200;
+                        res.setHeader('Content-Type', 'application/json');
+                        res.end(ytText);
+                        return;
+                      }
+                    }
+                  } catch (e) {
+                    // fall through
+                  }
+                }
+
+                // 4. Instagram: Use David Cyril Instagram endpoint
+                if (lowerTarget.includes('instagram.com') || lowerTarget.includes('instagr.am')) {
+                  try {
+                    const igRes = await fetch(
+                      `https://apis.davidcyriltech.my.id/instagram?url=${encodeURIComponent(targetUrl)}`,
+                      { headers: dcHeaders }
+                    );
+                    const igText = await igRes.text();
+                    if (igRes.ok && igText && !igText.trim().startsWith('<')) {
+                      const igData = JSON.parse(igText);
+                      if (igData.success && igData.result) {
+                        res.statusCode = 200;
+                        res.setHeader('Content-Type', 'application/json');
+                        res.end(igText);
+                        return;
+                      }
+                    }
+                  } catch (e) {
+                    // fall through
+                  }
+                }
+
+                // 5. Try primary requested all-in-one API
                 try {
-                  const tikRes = await fetch(`https://www.tikwm.com/api/?url=${encodeURIComponent(targetUrl)}`);
-                  const tikText = await tikRes.text();
-                  if (tikText && !tikText.trim().startsWith('<')) {
-                    const tikData = JSON.parse(tikText);
-                    if (tikData.code === 0 && tikData.data) {
+                  const primaryApi = `https://api.ikyyxd.my.id/download/all-in-one?url=${encodeURIComponent(targetUrl)}`;
+                  const apiRes = await fetch(primaryApi, {
+                    headers: {
+                      'User-Agent':
+                        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                      Accept: 'application/json, text/plain, */*',
+                    },
+                  });
+                  const text = await apiRes.text();
+                  if (apiRes.ok && text && !text.trim().startsWith('<')) {
+                    const data = JSON.parse(text);
+                    if (data.status !== false && !String(data.error || '').includes('Blocked')) {
                       res.statusCode = 200;
                       res.setHeader('Content-Type', 'application/json');
-                      res.end(tikText);
+                      res.end(text);
                       return;
                     }
                   }
                 } catch (e) {
                   // fall through
                 }
+
+                // 6. Try David Cyril aio fallback
+                const fallbackApi = `https://apis.davidcyriltech.my.id/download/aio?url=${encodeURIComponent(targetUrl)}`;
+                const fbRes = await fetch(fallbackApi, { headers: dcHeaders });
+                const fbText = await fbRes.text();
+                res.statusCode = fbRes.status;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(fbText);
+              } catch (err: any) {
+                res.statusCode = 500;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ success: false, error: err?.message || 'Proxy error' }));
               }
+            });
 
-              // 3. Try secondary fallback
-              const fallbackApi = `https://apis.davidcyriltech.my.id/download/aio?url=${encodeURIComponent(targetUrl)}`;
-              const fbRes = await fetch(fallbackApi, {
-                headers: {
-                  'X-API-Key': 'dc_live_StN6vUfPUWD51DmXqxBu6tj7snF9Ni4O',
-                  Accept: 'application/json, text/plain, */*',
-                },
-              });
-              const fbText = await fbRes.text();
-              res.statusCode = fbRes.status;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(fbText);
-            } catch (err: any) {
-              res.statusCode = 500;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ success: false, error: err?.message || 'Proxy error' }));
-            }
-          });
+            // 4. Force-download attachment stream proxy with real media validation
+            middlewares.use('/api/download-file', async (req: any, res: any) => {
+              try {
+                const urlObj = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
+                const targetUrl = urlObj.searchParams.get('url');
+                let filename = urlObj.searchParams.get('filename') || 'video.mp4';
+                filename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+                if (!filename.includes('.')) {
+                  filename += '.mp4';
+                }
 
-          // 4. Force-download attachment stream proxy
-          server.middlewares.use('/api/download-file', async (req, res) => {
-            try {
-              const urlObj = new URL(req.url || '', `http://${req.headers.host || 'localhost'}`);
-              const targetUrl = urlObj.searchParams.get('url');
-              let filename = urlObj.searchParams.get('filename') || 'video.mp4';
-              filename = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
-              if (!filename.includes('.')) {
-                filename += '.mp4';
+                if (!targetUrl) {
+                  res.statusCode = 400;
+                  res.end('Missing url parameter');
+                  return;
+                }
+
+                const lowerUrl = targetUrl.toLowerCase();
+                let referer = '';
+                if (lowerUrl.includes('tiktok') || lowerUrl.includes('tikwm')) {
+                  referer = 'https://www.tiktok.com/';
+                } else if (lowerUrl.includes('instagram') || lowerUrl.includes('cdninstagram')) {
+                  referer = 'https://www.instagram.com/';
+                } else if (lowerUrl.includes('fbcdn') || lowerUrl.includes('facebook') || lowerUrl.includes('snapcdn')) {
+                  referer = 'https://www.facebook.com/';
+                }
+
+                const fetchHeaders: Record<string, string> = {
+                  'User-Agent':
+                    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+                  Accept: '*/*',
+                };
+                if (referer) {
+                  fetchHeaders['Referer'] = referer;
+                }
+
+                const isHeadProbe = req.method === 'HEAD';
+                if (isHeadProbe) {
+                  fetchHeaders['Range'] = 'bytes=0-1023';
+                }
+
+                const remoteRes = await fetch(targetUrl, {
+                  method: 'GET',
+                  headers: fetchHeaders,
+                  redirect: 'follow',
+                });
+
+                if (!remoteRes.ok || !remoteRes.body) {
+                  res.statusCode = 502;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: 'Upstream media unavailable' }));
+                  return;
+                }
+
+                const rawContentType = (remoteRes.headers.get('content-type') || '').toLowerCase();
+                if (
+                  rawContentType.includes('text/html') ||
+                  rawContentType.includes('application/json') ||
+                  rawContentType.includes('text/plain')
+                ) {
+                  try {
+                    await remoteRes.body.cancel();
+                  } catch {}
+                  res.statusCode = 502;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: 'Upstream returned HTML instead of media' }));
+                  return;
+                }
+
+                // Read the first chunk to ensure upstream did not return HTML masquerading as video/mp4
+                const reader = remoteRes.body.getReader();
+                const firstRead = await reader.read();
+                const firstChunk = firstRead.value;
+
+                if (!firstChunk || firstChunk.length === 0) {
+                  res.statusCode = 502;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: 'Empty media stream' }));
+                  return;
+                }
+
+                const headSnippet = Buffer.from(firstChunk.slice(0, 96)).toString('utf8').trimStart().toLowerCase();
+                if (
+                  headSnippet.startsWith('<!doctype') ||
+                  headSnippet.startsWith('<html') ||
+                  headSnippet.startsWith('<head') ||
+                  headSnippet.startsWith('{')
+                ) {
+                  try {
+                    await reader.cancel();
+                  } catch {}
+                  res.statusCode = 502;
+                  res.setHeader('Content-Type', 'application/json');
+                  res.end(JSON.stringify({ error: 'Upstream blocked media access' }));
+                  return;
+                }
+
+                // Determine accurate MIME type matching extension so mobile OS saves a real Video/Audio
+                const lowerFile = filename.toLowerCase();
+                let finalContentType = rawContentType;
+                if (
+                  !finalContentType ||
+                  finalContentType.includes('octet-stream') ||
+                  finalContentType.includes('binary')
+                ) {
+                  if (lowerFile.endsWith('.mp3') || lowerFile.endsWith('.m4a')) {
+                    finalContentType = 'audio/mpeg';
+                  } else if (lowerFile.endsWith('.jpg') || lowerFile.endsWith('.jpeg')) {
+                    finalContentType = 'image/jpeg';
+                  } else if (lowerFile.endsWith('.png')) {
+                    finalContentType = 'image/png';
+                  } else if (lowerFile.endsWith('.webp')) {
+                    finalContentType = 'image/webp';
+                  } else {
+                    finalContentType = 'video/mp4';
+                  }
+                }
+
+                const contentLength = remoteRes.headers.get('content-length');
+                res.statusCode = 200;
+                res.setHeader('X-Download-Proxy', '1');
+                res.setHeader('Content-Type', finalContentType);
+                res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
+                res.setHeader('Cache-Control', 'no-store');
+                res.setHeader('Access-Control-Allow-Origin', '*');
+                if (!isHeadProbe && contentLength) {
+                  res.setHeader('Content-Length', contentLength);
+                }
+
+                if (isHeadProbe) {
+                  try {
+                    await reader.cancel();
+                  } catch {}
+                  res.end();
+                  return;
+                }
+
+                res.write(Buffer.from(firstChunk));
+                const pump = async () => {
+                  try {
+                    while (true) {
+                      const { done, value } = await reader.read();
+                      if (done) break;
+                      if (value && value.length > 0) {
+                        const ok = res.write(Buffer.from(value));
+                        if (!ok) {
+                          await new Promise<void>((resolve) => res.once('drain', resolve));
+                        }
+                      }
+                    }
+                  } catch {
+                    // ignore stream close errors
+                  } finally {
+                    res.end();
+                  }
+                };
+                pump();
+              } catch (err: any) {
+                res.statusCode = 500;
+                res.end('Download proxy error');
               }
+            });
+          };
 
-              if (!targetUrl) {
-                res.statusCode = 400;
-                res.end('Missing url parameter');
-                return;
-              }
-
-              const remoteRes = await fetch(targetUrl, {
-                headers: {
-                  'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-                  'Accept': '*/*',
-                },
-              });
-
-              if (!remoteRes.ok || !remoteRes.body) {
-                res.statusCode = 302;
-                res.setHeader('Location', targetUrl);
-                res.end();
-                return;
-              }
-
-              const contentType = remoteRes.headers.get('content-type') || 'application/octet-stream';
-              const contentLength = remoteRes.headers.get('content-length');
-
-              res.statusCode = 200;
-              res.setHeader('Content-Type', contentType);
-              res.setHeader('Content-Disposition', `attachment; filename="${filename}"`);
-              res.setHeader('Access-Control-Allow-Origin', '*');
-              if (contentLength) {
-                res.setHeader('Content-Length', contentLength);
-              }
-
-              const { Readable } = await import('stream');
-              const stream = Readable.fromWeb(remoteRes.body as any);
-              stream.pipe(res);
-              stream.on('error', () => {
-                res.end();
-              });
-            } catch (err: any) {
-              res.statusCode = 500;
-              res.end('Download proxy error');
-            }
-          });
+          registerMiddlewares(server.middlewares);
         },
       },
     ],
