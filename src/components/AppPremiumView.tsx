@@ -35,7 +35,7 @@ import {
 } from '../services/adultService';
 
 export const AppPremiumView: React.FC = () => {
-  const [activeSection, setActiveSection] = useState<'apps' | 'videos'>('apps');
+  const [activeSection, setActiveSection] = useState<'all' | 'apps' | 'videos'>('all');
 
   // Apps State
   const [apps, setApps] = useState<PremiumAppItem[]>([]);
@@ -251,6 +251,12 @@ export const AppPremiumView: React.FC = () => {
     setVideos((prev) =>
       prev.map((v) => (v.id === video.id ? { ...v, views: (Number(v.views) || 0) + 1 } : v))
     );
+    setTimeout(() => {
+      const playerEl = document.getElementById('exclusive-video-player');
+      if (playerEl) {
+        playerEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+    }, 80);
   };
 
   // Share Protected Website Video Player Link (never reveals raw uploaded URL)
@@ -316,31 +322,44 @@ export const AppPremiumView: React.FC = () => {
         </div>
 
         {/* Navigation Selector */}
-        <div className="flex items-center gap-2 bg-[#141416] p-1.5 rounded-2xl border border-zinc-800 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 bg-[#141416] p-1.5 rounded-2xl border border-zinc-800 shrink-0">
+          <button
+            type="button"
+            onClick={() => setActiveSection('all')}
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+              activeSection === 'all'
+                ? 'bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] text-black shadow-lg shadow-[#ff6b35]/20'
+                : 'text-gray-400 hover:text-white hover:bg-zinc-800/60'
+            }`}
+          >
+            <Layers className="w-3.5 h-3.5" />
+            <span>All</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setActiveSection('apps')}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-wider transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
               activeSection === 'apps'
                 ? 'bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] text-black shadow-lg shadow-[#ff6b35]/20'
                 : 'text-gray-400 hover:text-white hover:bg-zinc-800/60'
             }`}
           >
-            <Smartphone className="w-4 h-4" />
-            <span>Premium Apps ({apps.length})</span>
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>Apps ({apps.length})</span>
           </button>
 
           <button
             type="button"
             onClick={() => setActiveSection('videos')}
-            className={`flex items-center gap-2 px-5 py-2.5 rounded-xl text-xs sm:text-sm font-bold uppercase tracking-wider transition-all cursor-pointer ${
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
               activeSection === 'videos'
                 ? 'bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] text-black shadow-lg shadow-[#ff6b35]/20'
                 : 'text-gray-400 hover:text-white hover:bg-zinc-800/60'
             }`}
           >
-            <Film className="w-4 h-4" />
-            <span>Exclusive Videos ({videos.length})</span>
+            <Film className="w-3.5 h-3.5" />
+            <span>Videos ({videos.length})</span>
           </button>
         </div>
       </div>
@@ -354,7 +373,7 @@ export const AppPremiumView: React.FC = () => {
       )}
 
       {/* SECTION 1: PREMIUM APPS */}
-      {activeSection === 'apps' && (
+      {(activeSection === 'all' || activeSection === 'apps') && (
         <div className="space-y-6">
           {/* Search & Stats Bar */}
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4 bg-[#141416] border border-zinc-800 rounded-2xl p-4">
@@ -508,12 +527,27 @@ export const AppPremiumView: React.FC = () => {
         </div>
       )}
 
-      {/* SECTION 2: EXCLUSIVE VIDEOS ("ku upload video usitoe") */}
-      {activeSection === 'videos' && (
-        <div className="space-y-8">
+      {/* SECTION 2: EXCLUSIVE VIDEOS (Movie-sized compact cards) */}
+      {(activeSection === 'all' || activeSection === 'videos') && (
+        <div className="space-y-6 pt-2">
+          <div className="flex items-center justify-between border-b border-zinc-800/80 pb-3">
+            <div className="flex items-center gap-2">
+              <Film className="w-5 h-5 text-[#ff6b35]" />
+              <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                Exclusive Videos
+              </h2>
+              <span className="px-2 py-0.5 rounded-md bg-zinc-800 text-xs font-bold text-[#ff6b35]">
+                {filteredVideos.length}
+              </span>
+            </div>
+          </div>
+
           {/* Active Video Player Modal / Sticky Box */}
           {activeVideo && (
-            <div className="bg-[#141416] border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl p-4 sm:p-6 space-y-4">
+            <div
+              id="exclusive-video-player"
+              className="bg-[#141416] border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl p-4 sm:p-6 space-y-4"
+            >
               <div className="flex items-center justify-between">
                 <div className="flex items-center gap-2">
                   <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
@@ -716,86 +750,93 @@ export const AppPremiumView: React.FC = () => {
               </p>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-6">
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5 sm:gap-4 md:gap-5">
               {filteredVideos.map((video) => (
                 <div
                   key={video.id}
-                  className="bg-[#141416] border border-zinc-800 hover:border-[#ff6b35]/60 rounded-2xl overflow-hidden transition-all duration-300 hover:shadow-xl hover:shadow-[#ff6b35]/10 flex flex-col group"
+                  onClick={() => handlePlayVideo(video)}
+                  className="group relative bg-[#1a1a1a] rounded-xl overflow-hidden cursor-pointer transition-all duration-300 ease-out hover:scale-105 hover:z-30 hover:shadow-[0_12px_30px_rgba(0,0,0,0.8),0_0_20px_rgba(255,107,53,0.25)] flex flex-col"
                 >
-                  {/* Thumbnail */}
-                  <div
-                    onClick={() => handlePlayVideo(video)}
-                    className="relative aspect-video w-full bg-black overflow-hidden cursor-pointer"
-                  >
+                  {/* Thumbnail with 2:3 movie poster proportions */}
+                  <div className="relative aspect-[2/3] w-full bg-[#141414] overflow-hidden">
                     {video.thumbnail ? (
                       <img
                         src={video.thumbnail}
                         alt={video.title}
-                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500"
+                        loading="lazy"
+                        className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
                         onError={(e) => {
                           (e.target as HTMLElement).style.display = 'none';
                         }}
                       />
                     ) : (
                       <div className="w-full h-full flex items-center justify-center bg-zinc-900 text-zinc-600">
-                        <Film className="w-10 h-10" />
+                        <Film className="w-8 h-8" />
                       </div>
                     )}
 
-                    <div className="absolute inset-0 bg-black/40 group-hover:bg-black/20 flex items-center justify-center transition-all opacity-0 group-hover:opacity-100">
-                      <div className="w-12 h-12 rounded-full bg-[#ff6b35] text-black flex items-center justify-center shadow-lg transform group-hover:scale-110 transition-transform">
-                        <Play className="w-6 h-6 fill-black ml-0.5" />
+                    {/* Top-left Quality Badge */}
+                    {video.quality && (
+                      <div className="absolute top-2 left-2 z-10 px-1.5 py-0.5 text-[10px] font-bold tracking-wider uppercase bg-black/70 backdrop-blur-md text-[#ff6b35] rounded border border-[#ff6b35]/30">
+                        {video.quality.replace(' Full HD', '').replace(' Ultra HD', '')}
                       </div>
-                    </div>
+                    )}
 
-                    <div className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/80 text-[10px] text-white font-mono">
+                    {/* Top-right Share Button */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleCopyVideoLink(video);
+                      }}
+                      className="absolute top-2 right-2 z-20 p-1.5 rounded-full bg-black/65 text-white hover:bg-[#ff6b35] hover:text-black backdrop-blur-md transition-all"
+                      title="Share Video Link"
+                    >
+                      {copiedVideoId === video.id ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
+
+                    {/* Duration badge */}
+                    <div className="absolute bottom-2 right-2 z-10 px-1.5 py-0.5 rounded bg-black/75 text-[10px] text-white font-mono">
                       {video.duration || '10:00'}
                     </div>
 
-                    {video.quality && (
-                      <div className="absolute top-2 left-2 px-2 py-0.5 rounded bg-black/80 border border-zinc-700 text-[10px] text-[#ff6b35] font-bold">
-                        {video.quality}
-                      </div>
-                    )}
+                    {/* Hover Overlay matching MovieCard */}
+                    <div className="absolute inset-0 bg-gradient-to-t from-black/95 via-black/50 to-transparent opacity-0 group-hover:opacity-100 transition-opacity duration-300 flex flex-col justify-end p-2.5 z-10">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handlePlayVideo(video);
+                        }}
+                        className="w-full flex items-center justify-center gap-1.5 py-1.5 px-2 text-xs font-semibold text-black bg-[#ff6b35] hover:bg-[#ff8354] rounded-lg shadow-[0_2px_10px_rgba(255,107,53,0.5)] transition-colors active:scale-95"
+                      >
+                        <Play className="w-3.5 h-3.5 fill-current" />
+                        <span>Watch</span>
+                      </button>
+                    </div>
                   </div>
 
-                  {/* Body */}
-                  <div className="p-4 flex-1 flex flex-col justify-between space-y-3">
+                  {/* Compact Footer matching MovieCard */}
+                  <div className="p-2.5 sm:p-3 flex flex-col flex-grow justify-between bg-[#1a1a1a]">
                     <h3
-                      onClick={() => handlePlayVideo(video)}
-                      className="text-sm font-bold text-white group-hover:text-[#ff6b35] transition-colors line-clamp-2 cursor-pointer"
+                      title={video.title}
+                      className="text-white text-xs sm:text-sm font-semibold tracking-normal line-clamp-1 group-hover:text-[#ff6b35] transition-colors"
                     >
                       {video.title}
                     </h3>
 
-                    <div className="flex items-center justify-between text-xs text-gray-400 pt-2 border-t border-zinc-800">
-                      <span className="flex items-center gap-1 text-[11px] font-mono">
-                        <Eye className="w-3.5 h-3.5 text-[#ff6b35]" />
-                        <span>{Number(video.views) || 0} Views</span>
+                    <div className="flex items-center justify-between mt-1.5 text-[11px] text-gray-400">
+                      <span className="flex items-center gap-1 font-mono">
+                        <Eye className="w-3 h-3 text-[#ff6b35]" />
+                        <span>{Number(video.views) || 0}</span>
                       </span>
-
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => handleCopyVideoLink(video)}
-                          className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-gray-300 hover:text-white transition cursor-pointer"
-                          title="Share Video Link"
-                        >
-                          {copiedVideoId === video.id ? (
-                            <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          ) : (
-                            <Share2 className="w-3.5 h-3.5" />
-                          )}
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => handlePlayVideo(video)}
-                          className="px-3 py-1 rounded-lg bg-[#ff6b35] hover:bg-[#ff8354] text-black font-extrabold text-[11px] transition cursor-pointer"
-                        >
-                          Play
-                        </button>
-                      </div>
+                      <span className="text-[#ff6b35] font-semibold text-[10px] uppercase">
+                        Watch
+                      </span>
                     </div>
                   </div>
                 </div>
