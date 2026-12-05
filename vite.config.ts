@@ -409,9 +409,54 @@ export default defineConfig(() => {
                 res.end('Download proxy error');
               }
             });
+            // 5. Server-side Football data proxy (hides upstream source from client)
+            middlewares.use('/api/sports', async (req: any, res: any) => {
+              try {
+                const reqUrl = req.url || '/';
+                const upstreamBase = 'https://live-novascore.officialhectormanuel.workers.dev/api';
+                const targetUrl = `${upstreamBase}${reqUrl.startsWith('/') ? reqUrl : `/${reqUrl}`}`;
+
+                const upstreamRes = await fetch(targetUrl, {
+                  method: 'GET',
+                  headers: { Accept: 'application/json' },
+                });
+
+                const text = await upstreamRes.text();
+                res.statusCode = upstreamRes.status;
+                res.setHeader('Content-Type', 'application/json');
+                res.setHeader('Cache-Control', 'no-store');
+                res.end(text);
+              } catch (err: any) {
+                res.statusCode = 502;
+                res.setHeader('Content-Type', 'application/json');
+                res.end(JSON.stringify({ ok: false, error: 'Unable to reach sports data service' }));
+              }
+            });
           };
 
           registerMiddlewares(server.middlewares);
+        },
+        configurePreviewServer(server) {
+          server.middlewares.use('/api/sports', async (req: any, res: any) => {
+            try {
+              const reqUrl = req.url || '/';
+              const upstreamBase = 'https://live-novascore.officialhectormanuel.workers.dev/api';
+              const targetUrl = `${upstreamBase}${reqUrl.startsWith('/') ? reqUrl : `/${reqUrl}`}`;
+              const upstreamRes = await fetch(targetUrl, {
+                method: 'GET',
+                headers: { Accept: 'application/json' },
+              });
+              const text = await upstreamRes.text();
+              res.statusCode = upstreamRes.status;
+              res.setHeader('Content-Type', 'application/json');
+              res.setHeader('Cache-Control', 'no-store');
+              res.end(text);
+            } catch {
+              res.statusCode = 502;
+              res.setHeader('Content-Type', 'application/json');
+              res.end(JSON.stringify({ ok: false, error: 'Unable to reach sports data service' }));
+            }
+          });
         },
       },
     ],

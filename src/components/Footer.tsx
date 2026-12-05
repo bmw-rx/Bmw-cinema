@@ -46,6 +46,12 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               TV Shows
             </button>
             <button
+              onClick={() => onNavigate && onNavigate('football')}
+              className="text-gray-400 hover:text-[#ff6b35] transition-colors"
+            >
+              Football
+            </button>
+            <button
               onClick={() => onNavigate && onNavigate('downloader' as any)}
               className="text-gray-400 hover:text-[#ff6b35] transition-colors"
             >

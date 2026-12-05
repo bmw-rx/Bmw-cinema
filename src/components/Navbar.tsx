@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Film, Search, Heart, Tv, Home, Menu, X, Play, Activity, User as UserIcon, MessageSquare, Download, Smartphone } from 'lucide-react';
+import { Film, Search, Heart, Home, Menu, X, Trophy, User as UserIcon, MessageSquare, Download, Smartphone } from 'lucide-react';
 import { getFavorites } from '../services/storage';
 import { subscribeToAuth } from '../services/auth';
 import { User } from 'firebase/auth';
@@ -53,6 +53,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
 
   const navLinks: NavLinkItem[] = [
     { id: 'home', label: 'Home', icon: Home, href: 'index.html' },
+    { id: 'football', label: 'Football', icon: Trophy, href: 'football.html' },
     { id: 'downloader', label: 'Downloader', icon: Download, href: 'downloader.html' },
     { id: 'movies', label: 'Movies', icon: Film, href: 'movies.html' },
     { id: 'tvshows', label: 'TV Shows', icon: Film, href: 'tvshows.html' },
@@ -97,7 +98,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
           </a>
 
           {/* Zone 2: Navigation Links */}
-          <nav className="hidden md:flex items-center gap-5 text-sm font-medium">
+          <nav className="hidden md:flex items-center gap-4 lg:gap-5 text-sm font-medium overflow-x-auto scrollbar-none">
             {navLinks.map((link) => {
               const isActive = activePage === link.id;
               return (

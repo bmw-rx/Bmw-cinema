@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Trophy,
   Flame,
@@ -7,10 +7,10 @@ import {
   RefreshCw,
   Award,
   Shield,
-  Activity,
   X,
   Play,
   Tv,
+  Search,
 } from 'lucide-react';
 import {
   LiveMatch,
@@ -18,6 +18,7 @@ import {
   TopScorer,
   POPULAR_LEAGUES,
   getLiveMatches,
+  getAllMatches,
   getLiveMatchStreams,
   getLeagueStandings,
   getTopScorers,
@@ -28,18 +29,23 @@ import {
 } from '../api/football';
 import { LiveStreamPlayer } from './LiveStreamPlayer';
 
-export const FootballView: React.FC = () => {
-  const [activeTab, setActiveTab] = useState<'channels' | 'live' | 'standings' | 'scorers'>('channels');
-  const [liveMatches, setLiveMatches] = useState<LiveMatch[]>([]);
-  const [liveLoading, setLiveLoading] = useState(true);
+const SEASONS = [2026, 2025, 2024];
 
-  // Channels State - initialized instantly with Channel 1 so it's always visible immediately
+export const FootballView: React.FC = () => {
+  const [activeTab, setActiveTab] = useState<'matches' | 'standings' | 'scorers' | 'channels'>('matches');
+  const [matchFilter, setMatchFilter] = useState<'all' | 'live' | 'upcoming'>('all');
+  const [matchSearch, setMatchSearch] = useState('');
+
+  const [matches, setMatches] = useState<LiveMatch[]>([]);
+  const [matchesLoading, setMatchesLoading] = useState(true);
+
+  // Channels State
   const [channels, setChannels] = useState<TVChannel[]>([DEFAULT_CHANNEL_1]);
   const [selectedChannel, setSelectedChannel] = useState<TVChannel | null>(DEFAULT_CHANNEL_1);
-  const [channelsLoading, setChannelsLoading] = useState(false);
 
   // Standings State
   const [selectedLeague, setSelectedLeague] = useState(POPULAR_LEAGUES[0]);
+  const [selectedSeason, setSelectedSeason] = useState<number>(POPULAR_LEAGUES[0].season);
   const [standings, setStandings] = useState<StandingRow[]>([]);
   const [standingsLoading, setStandingsLoading] = useState(false);
 
@@ -52,103 +58,95 @@ export const FootballView: React.FC = () => {
   const [fixtureData, setFixtureData] = useState<any>(null);
   const [fixtureLoading, setFixtureLoading] = useState(false);
 
-  // Fetch live matches and merge available live streams
-  const fetchLive = async () => {
-    setLiveLoading(true);
+  // Fetch live matches, today's schedule, and live streams
+  const fetchMatches = async () => {
+    setMatchesLoading(true);
     try {
-      const [matches, streamedMatches] = await Promise.all([
+      const [liveList, allList, streamList] = await Promise.all([
         getLiveMatches(),
+        getAllMatches(),
         getLiveMatchStreams().catch(() => [] as LiveMatch[]),
       ]);
 
       const streamMap = new Map<number, any>();
-      streamedMatches.forEach((sm) => {
+      streamList.forEach((sm) => {
         if (sm.streams && sm.streams.length > 0) {
           if (sm.fixture) streamMap.set(sm.fixture, sm.streams);
           if (sm.id) streamMap.set(sm.id, sm.streams);
         }
       });
 
-      // Merge matches with streams
-      const merged: LiveMatch[] = matches.map((m) => {
+      const mergedMap = new Map<string, LiveMatch>();
+      const addMatch = (m: LiveMatch) => {
+        const key = String(m.fixture || m.id || `${m.home?.name}-${m.away?.name}`);
+        const existing = mergedMap.get(key);
         const foundStreams =
           streamMap.get(m.fixture) ||
           streamMap.get(m.id) ||
-          (streamedMatches.find(
+          streamList.find(
             (sm) =>
-              sm.home?.name?.toLowerCase() === m.home?.name?.toLowerCase() ||
+              sm.home?.name?.toLowerCase() === m.home?.name?.toLowerCase() &&
               sm.away?.name?.toLowerCase() === m.away?.name?.toLowerCase()
-          )?.streams);
+          )?.streams;
 
-        return {
+        mergedMap.set(key, {
+          ...existing,
           ...m,
-          streams: foundStreams || m.streams,
-        };
+          live: Boolean(m.live || existing?.live),
+          streams: foundStreams || m.streams || existing?.streams,
+        });
+      };
+
+      allList.forEach(addMatch);
+      liveList.forEach(addMatch);
+      streamList.forEach(addMatch);
+
+      const combined = Array.from(mergedMap.values()).sort((a, b) => {
+        if (a.live !== b.live) return a.live ? -1 : 1;
+        if (a.hot !== b.hot) return a.hot ? -1 : 1;
+        return new Date(a.kickoff || 0).getTime() - new Date(b.kickoff || 0).getTime();
       });
 
-      // Also append any streamed matches that weren't in liveMatches
-      streamedMatches.forEach((sm) => {
-        const alreadyExists = merged.some(
-          (m) =>
-            (sm.fixture && m.fixture === sm.fixture) ||
-            (sm.id && m.id === sm.id) ||
-            sm.home?.name?.toLowerCase() === m.home?.name?.toLowerCase()
-        );
-        if (!alreadyExists && sm.streams && sm.streams.length > 0) {
-          merged.unshift(sm);
-        }
-      });
-
-      setLiveMatches(merged);
-    } catch (err) {
-      console.warn('Error fetching live matches:', err);
+      setMatches(combined);
+    } catch {
+      // keep existing state cleanly
     } finally {
-      setLiveLoading(false);
+      setMatchesLoading(false);
     }
   };
 
   useEffect(() => {
-    fetchLive();
-    const interval = setInterval(fetchLive, 30000);
+    fetchMatches();
+    const interval = setInterval(fetchMatches, 30000);
     return () => clearInterval(interval);
   }, []);
 
-  // Fetch channels
+  // Load Channels
   useEffect(() => {
     let isCurrent = true;
-    async function loadChannels() {
-      setChannelsLoading(true);
-      try {
-        const list = await getSportsChannels();
-        if (isCurrent) {
+    getSportsChannels()
+      .then((list) => {
+        if (isCurrent && list.length > 0) {
           setChannels(list);
-          if (list.length > 0) {
-            setSelectedChannel(list[0]);
-          }
+          setSelectedChannel(list[0]);
         }
-      } catch (err) {
-        console.warn('Channels load error:', err);
-      } finally {
-        if (isCurrent) setChannelsLoading(false);
-      }
-    }
-
-    loadChannels();
+      })
+      .catch(() => {});
     return () => {
       isCurrent = false;
     };
   }, []);
 
-  // Fetch standings when league changes
+  // Load Standings
   useEffect(() => {
     let isCurrent = true;
     async function loadStandings() {
       setStandingsLoading(true);
       try {
-        const rows = await getLeagueStandings(selectedLeague.id, selectedLeague.season);
+        const rows = await getLeagueStandings(selectedLeague.id, selectedSeason);
         if (isCurrent) setStandings(rows);
-      } catch (err) {
-        console.warn('Standings error:', err);
+      } catch {
+        if (isCurrent) setStandings([]);
       } finally {
         if (isCurrent) setStandingsLoading(false);
       }
@@ -161,18 +159,18 @@ export const FootballView: React.FC = () => {
     return () => {
       isCurrent = false;
     };
-  }, [selectedLeague, activeTab]);
+  }, [selectedLeague, selectedSeason, activeTab]);
 
-  // Fetch top scorers when league changes
+  // Load Top Scorers
   useEffect(() => {
     let isCurrent = true;
     async function loadScorers() {
       setScorersLoading(true);
       try {
-        const players = await getTopScorers(selectedLeague.id, selectedLeague.season);
+        const players = await getTopScorers(selectedLeague.id, selectedSeason);
         if (isCurrent) setTopScorers(players);
-      } catch (err) {
-        console.warn('Top scorers error:', err);
+      } catch {
+        if (isCurrent) setTopScorers([]);
       } finally {
         if (isCurrent) setScorersLoading(false);
       }
@@ -185,7 +183,12 @@ export const FootballView: React.FC = () => {
     return () => {
       isCurrent = false;
     };
-  }, [selectedLeague, activeTab]);
+  }, [selectedLeague, selectedSeason, activeTab]);
+
+  const handleSelectLeague = (league: (typeof POPULAR_LEAGUES)[number]) => {
+    setSelectedLeague(league);
+    setSelectedSeason(league.season);
+  };
 
   const handleOpenFixture = async (match: LiveMatch) => {
     setSelectedMatch(match);
@@ -194,245 +197,249 @@ export const FootballView: React.FC = () => {
     try {
       if (match.fixture) {
         const data = await getFixtureDetails(match.fixture);
-        setFixtureData(data);
+        if (data && data.ok !== false) {
+          setFixtureData(data);
+        }
       }
-    } catch (e) {
-      console.warn('Fixture details error:', e);
+    } catch {
+      // ignore missing details for upcoming fixtures
     } finally {
       setFixtureLoading(false);
     }
   };
 
+  const liveCount = useMemo(() => matches.filter((m) => m.live).length, [matches]);
+  const upcomingCount = useMemo(() => matches.filter((m) => !m.live).length, [matches]);
+
+  const filteredMatches = useMemo(() => {
+    return matches.filter((m) => {
+      if (matchFilter === 'live' && !m.live) return false;
+      if (matchFilter === 'upcoming' && m.live) return false;
+      if (matchSearch.trim()) {
+        const q = matchSearch.toLowerCase();
+        const hay = `${m.home?.name || ''} ${m.away?.name || ''} ${m.league?.name || ''}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [matches, matchFilter, matchSearch]);
+
   return (
     <div className="min-h-screen bg-[#0d0d0d] text-white pt-24 pb-20 px-4 sm:px-6 lg:px-8 max-w-7xl mx-auto">
       {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 mb-8">
+      <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 mb-8">
         <div>
-          <div className="flex items-center gap-2 text-[#ff6b35] text-xs font-bold uppercase tracking-wider mb-1">
-            <span className="w-2 h-2 rounded-full bg-[#ff6b35] animate-ping" />
-            <Activity className="w-4 h-4" />
-            <span>BMW CINEMA SPORTS ARENA</span>
-          </div>
-          <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight">
-            Live Football & Streaming Arena
+          <p className="text-xs font-semibold text-[#ff6b35] tracking-wide mb-1">
+            Football Center
+          </p>
+          <h1 className="text-3xl sm:text-4xl font-black text-white tracking-tight text-balance">
+            Live Matches, Standings & Top Scorers
           </h1>
-          <p className="text-sm text-gray-400 mt-1">
-            Watch live match streams in HD/Full HD, real-time scores, standings, and top goalscorers.
+          <p className="text-sm text-gray-400 mt-1.5 max-w-2xl">
+            Follow live football scores, today&apos;s fixtures, league tables, and top goalscorers in real time.
           </p>
         </div>
 
-        {/* Global Tab Switcher */}
-        <div className="flex items-center gap-1.5 p-1 bg-[#141414] border border-[#262626] rounded-xl self-start md:self-auto shadow-md overflow-x-auto max-w-full">
+        {/* Section Tabs */}
+        <div className="flex items-center gap-1 p-1.5 bg-[#141414] border border-[#262626] rounded-xl self-start lg:self-auto overflow-x-auto max-w-full">
           <button
-            onClick={() => setActiveTab('channels')}
-            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'channels'
-                ? 'bg-[#ff6b35] text-black shadow-md'
-                : 'text-gray-400 hover:text-white'
-            }`}
-          >
-            <Tv className="w-3.5 h-3.5" />
-            <span>Channels ({channels.length})</span>
-          </button>
-
-          <button
-            onClick={() => setActiveTab('live')}
-            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 ${
-              activeTab === 'live'
-                ? 'bg-[#ff6b35] text-black shadow-md'
-                : 'text-gray-400 hover:text-white'
+            type="button"
+            onClick={() => setActiveTab('matches')}
+            className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'matches'
+                ? 'bg-[#ff6b35] text-black'
+                : 'text-gray-300 hover:text-white'
             }`}
           >
             <Radio className="w-3.5 h-3.5" />
-            <span>Live Matches ({liveMatches.length})</span>
+            <span>Matches ({matches.length})</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('standings')}
-            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 ${
+            className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'standings'
-                ? 'bg-[#ff6b35] text-black shadow-md'
-                : 'text-gray-400 hover:text-white'
+                ? 'bg-[#ff6b35] text-black'
+                : 'text-gray-300 hover:text-white'
             }`}
           >
             <Trophy className="w-3.5 h-3.5" />
-            <span>League Standings</span>
+            <span>Standings</span>
           </button>
 
           <button
+            type="button"
             onClick={() => setActiveTab('scorers')}
-            className={`flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-all whitespace-nowrap shrink-0 ${
+            className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
               activeTab === 'scorers'
-                ? 'bg-[#ff6b35] text-black shadow-md'
-                : 'text-gray-400 hover:text-white'
+                ? 'bg-[#ff6b35] text-black'
+                : 'text-gray-300 hover:text-white'
             }`}
           >
             <Award className="w-3.5 h-3.5" />
             <span>Top Scorers</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setActiveTab('channels')}
+            className={`min-h-[40px] flex items-center gap-2 px-4 py-2 text-xs font-bold rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+              activeTab === 'channels'
+                ? 'bg-[#ff6b35] text-black'
+                : 'text-gray-300 hover:text-white'
+            }`}
+          >
+            <Tv className="w-3.5 h-3.5" />
+            <span>Live TV</span>
+          </button>
         </div>
       </div>
 
-      {/* 0. SPORTS CHANNELS CATEGORY */}
-      {activeTab === 'channels' && (
+      {/* TAB 1: LIVE & UPCOMING MATCHES */}
+      {activeTab === 'matches' && (
         <section className="space-y-6">
-          {/* Active Live Channel Player */}
-          {selectedChannel && selectedChannel.streams && selectedChannel.streams.length > 0 && (
-            <div className="bg-[#141414] rounded-2xl border border-[#262626] p-4 sm:p-6 shadow-2xl">
-              <div className="flex items-center justify-between mb-3 pb-3 border-b border-[#262626]">
-                <div className="flex items-center gap-3">
-                  <img
-                    src={selectedChannel.logo}
-                    alt={selectedChannel.name}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = '/channel1-logo.jpg';
-                    }}
-                    className="w-10 h-10 object-cover rounded-xl border border-white/10"
-                  />
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h2 className="text-base sm:text-lg font-black text-white">{selectedChannel.name}</h2>
-                      <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-600/20 text-red-400 border border-red-500/30 flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                        LIVE
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              <LiveStreamPlayer
-                streams={selectedChannel.streams}
-                title={selectedChannel.name}
-                channelLogo={selectedChannel.logo}
-              />
-            </div>
-          )}
-
-          {/* Single Channel Card */}
-          <div className="max-w-md">
-            {channels.map((ch) => (
-              <div
-                key={ch.id}
-                className="p-4 rounded-2xl border bg-[#181818] border-[#ff6b35] shadow-lg shadow-[#ff6b35]/10 flex items-center gap-4"
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-[#141414] border border-[#262626] rounded-2xl p-3 sm:p-4">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={() => setMatchFilter('all')}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  matchFilter === 'all'
+                    ? 'bg-[#ff6b35] text-black'
+                    : 'bg-[#1c1c1e] text-gray-300 hover:text-white'
+                }`}
               >
-                <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-black/60 border border-white/10 shrink-0 flex items-center justify-center">
-                  <img
-                    src={ch.logo}
-                    alt={ch.name}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = '/channel1-logo.jpg';
-                    }}
-                    className="w-full h-full object-cover"
-                  />
-                  <span className="absolute top-1 right-1 w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse ring-2 ring-black" />
-                </div>
+                All ({matches.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMatchFilter('live')}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  matchFilter === 'live'
+                    ? 'bg-[#ff6b35] text-black'
+                    : 'bg-[#1c1c1e] text-gray-300 hover:text-white'
+                }`}
+              >
+                Live Now ({liveCount})
+              </button>
+              <button
+                type="button"
+                onClick={() => setMatchFilter('upcoming')}
+                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  matchFilter === 'upcoming'
+                    ? 'bg-[#ff6b35] text-black'
+                    : 'bg-[#1c1c1e] text-gray-300 hover:text-white'
+                }`}
+              >
+                Upcoming ({upcomingCount})
+              </button>
+            </div>
 
-                <div className="flex-1 min-w-0">
-                  <div className="flex items-center gap-2 mb-1">
-                    <h3 className="font-black text-white text-base truncate">{ch.name}</h3>
-                    <span className="px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider bg-red-600/20 text-red-400 border border-red-500/30 rounded">
-                      LIVE
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 mt-2">
-                    <span className="px-3 py-1 rounded-lg text-xs font-bold bg-[#ff6b35] text-black flex items-center gap-1.5 shadow-md">
-                      <Play className="w-3 h-3 fill-current" />
-                      <span>Broadcasting</span>
-                    </span>
-                  </div>
-                </div>
+            <div className="flex items-center gap-2 w-full sm:w-auto">
+              <div className="relative flex-1 sm:w-64">
+                <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
+                <input
+                  type="text"
+                  value={matchSearch}
+                  onChange={(e) => setMatchSearch(e.target.value)}
+                  placeholder="Search team or league..."
+                  className="w-full min-h-[38px] bg-[#0d0d0d] border border-[#262626] focus:border-[#ff6b35] focus:outline-none rounded-lg pl-9 pr-3 py-1.5 text-xs text-white placeholder-gray-500"
+                />
               </div>
-            ))}
-          </div>
-        </section>
-      )}
 
-      {/* 1. LIVE MATCHES & STREAMS SECTION */}
-      {activeTab === 'live' && (
-        <section className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <span className="w-2.5 h-2.5 rounded-full bg-red-500 animate-pulse" />
-              <span>Current Live & Broadcasted Fixtures</span>
-            </h2>
-            <button
-              onClick={fetchLive}
-              disabled={liveLoading}
-              className="flex items-center gap-1.5 text-xs text-gray-400 hover:text-[#ff6b35] transition-colors"
-            >
-              <RefreshCw className={`w-3.5 h-3.5 ${liveLoading ? 'animate-spin' : ''}`} />
-              <span>Refresh Streams & Scores</span>
-            </button>
+              <button
+                type="button"
+                onClick={fetchMatches}
+                disabled={matchesLoading}
+                className="min-h-[38px] px-3 py-1.5 rounded-lg bg-[#1c1c1e] hover:bg-[#262626] text-xs font-semibold text-gray-200 flex items-center gap-1.5 transition-colors shrink-0 cursor-pointer"
+                title="Refresh matches"
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${matchesLoading ? 'animate-spin text-[#ff6b35]' : ''}`} />
+                <span className="hidden sm:inline">Refresh</span>
+              </button>
+            </div>
           </div>
 
-          {liveLoading && liveMatches.length === 0 ? (
+          {matchesLoading && matches.length === 0 ? (
             <div className="py-24 text-center">
               <div className="w-10 h-10 border-4 border-[#ff6b35] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-gray-400 text-sm">Fetching live football broadcast signals...</p>
+              <p className="text-gray-400 text-sm">Loading matches...</p>
             </div>
-          ) : liveMatches.length === 0 ? (
-            <div className="py-20 text-center bg-[#141414] rounded-2xl border border-[#262626] p-8 max-w-lg mx-auto">
-              <Radio className="w-12 h-12 text-gray-600 mx-auto mb-3" />
-              <h3 className="text-lg font-bold text-white mb-1">No Matches Currently In Play</h3>
+          ) : filteredMatches.length === 0 ? (
+            <div className="py-16 text-center bg-[#141414] rounded-2xl border border-[#262626] p-8 max-w-lg mx-auto">
+              <Radio className="w-10 h-10 text-gray-600 mx-auto mb-3" />
+              <h2 className="text-base font-bold text-white mb-1">
+                {matchFilter === 'live' ? 'No Live Matches Right Now' : 'No Matches Found'}
+              </h2>
               <p className="text-gray-400 text-xs leading-relaxed mb-4">
-                There are no live games underway right now. Check back shortly for kickoff or explore league standings and top scorers.
+                {matchFilter === 'live'
+                  ? 'No games are currently in play. Switch to All Matches to view upcoming kickoffs.'
+                  : 'Try clearing your search or checking League Standings and Top Scorers.'}
               </p>
-              <button
-                onClick={() => setActiveTab('standings')}
-                className="px-4 py-2 bg-[#ff6b35] text-black text-xs font-bold rounded-lg hover:bg-[#ff8354] transition-colors"
-              >
-                View League Standings
-              </button>
+              {matchFilter === 'live' ? (
+                <button
+                  type="button"
+                  onClick={() => setMatchFilter('all')}
+                  className="px-4 py-2 bg-[#ff6b35] text-black text-xs font-bold rounded-lg hover:bg-[#ff8354] transition-colors cursor-pointer"
+                >
+                  Show All Matches
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => setActiveTab('standings')}
+                  className="px-4 py-2 bg-[#ff6b35] text-black text-xs font-bold rounded-lg hover:bg-[#ff8354] transition-colors cursor-pointer"
+                >
+                  View Standings
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
-              {liveMatches.map((m) => {
-                const homeScore = m.score?.home ?? '-';
-                const awayScore = m.score?.away ?? '-';
+              {filteredMatches.map((m) => {
+                const homeScore = m.score?.home ?? (m.live ? 0 : '-');
+                const awayScore = m.score?.away ?? (m.live ? 0 : '-');
                 const isLive = m.live;
                 const hasStreams = Boolean(m.streams && m.streams.length > 0);
                 const kickoffDate = m.kickoff
                   ? new Date(m.kickoff).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-                  : 'Kickoff';
+                  : 'Scheduled';
 
                 return (
                   <div
                     key={m.id || m.fixture}
                     onClick={() => handleOpenFixture(m)}
-                    className="bg-[#141414] hover:bg-[#191919] rounded-xl p-4 border border-[#262626] hover:border-[#ff6b35]/60 transition-all cursor-pointer shadow-lg group relative flex flex-col justify-between"
+                    className="bg-[#141414] hover:bg-[#191919] rounded-xl p-4 border border-[#262626] hover:border-[#ff6b35]/60 transition-colors cursor-pointer group flex flex-col justify-between"
                   >
-                    {/* Header */}
-                    <div className="flex items-center justify-between mb-4 pb-2.5 border-b border-[#262626]/80 text-xs">
-                      <div className="flex items-center gap-2 truncate pr-2">
-                        {m.league?.img && (
+                    {/* Header with clean unboxed metadata */}
+                    <div className="flex items-center justify-between mb-4 pb-2.5 border-b border-[#242424] text-xs">
+                      <div className="flex items-center gap-2 min-w-0 pr-2">
+                        {m.league?.img ? (
                           <img
                             src={m.league.img}
                             alt={m.league.name}
                             referrerPolicy="no-referrer"
-                            className="w-4 h-4 object-contain"
+                            className="w-4 h-4 object-contain shrink-0"
                           />
+                        ) : (
+                          <Trophy className="w-3.5 h-3.5 text-gray-500 shrink-0" />
                         )}
-                        <span className="text-gray-300 font-medium truncate">{m.league?.name || 'Football'}</span>
+                        <span className="text-gray-300 font-medium truncate">
+                          {m.league?.name || 'Football'}
+                        </span>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
-                        {hasStreams && (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-[#ff6b35]/20 text-[#ff6b35] border border-[#ff6b35]/40 flex items-center gap-1">
-                            <Tv className="w-2.5 h-2.5" />
-                            LIVE STREAM
-                          </span>
-                        )}
+                      <div className="flex items-center gap-2 shrink-0">
                         {isLive ? (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-red-600/20 text-red-400 border border-red-500/30 flex items-center gap-1">
+                          <span className="text-[11px] font-black text-red-400 flex items-center gap-1">
                             <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
-                            LIVE
+                            <span>LIVE {m.state ? `· ${m.state}` : ''}</span>
                           </span>
                         ) : (
-                          <span className="text-gray-400 text-[11px] font-mono flex items-center gap-1">
+                          <span className="text-gray-400 text-[11px] font-mono tabular-nums flex items-center gap-1">
                             <Clock className="w-3 h-3" />
-                            {kickoffDate}
+                            <span>{kickoffDate}</span>
                           </span>
                         )}
                       </div>
@@ -441,7 +448,7 @@ export const FootballView: React.FC = () => {
                     {/* Teams & Score */}
                     <div className="space-y-3 my-1">
                       <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5 truncate">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           {m.home?.img ? (
                             <img
                               src={m.home.img}
@@ -452,15 +459,17 @@ export const FootballView: React.FC = () => {
                           ) : (
                             <Shield className="w-5 h-5 text-gray-500 shrink-0" />
                           )}
-                          <span className="font-semibold text-sm text-white truncate">{m.home?.name || 'Home'}</span>
+                          <span className="font-semibold text-sm text-white truncate">
+                            {m.home?.name || 'Home'}
+                          </span>
                         </div>
-                        <span className="font-mono text-base font-black text-white px-2 py-0.5 bg-black/40 rounded border border-white/5 min-w-[28px] text-center">
+                        <span className="font-mono tabular-nums text-base font-black text-white px-2.5 py-0.5 bg-[#0d0d0d] rounded border border-white/5 min-w-[32px] text-center">
                           {homeScore}
                         </span>
                       </div>
 
                       <div className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-2.5 truncate">
+                        <div className="flex items-center gap-2.5 min-w-0">
                           {m.away?.img ? (
                             <img
                               src={m.away.img}
@@ -471,16 +480,18 @@ export const FootballView: React.FC = () => {
                           ) : (
                             <Shield className="w-5 h-5 text-gray-500 shrink-0" />
                           )}
-                          <span className="font-semibold text-sm text-white truncate">{m.away?.name || 'Away'}</span>
+                          <span className="font-semibold text-sm text-white truncate">
+                            {m.away?.name || 'Away'}
+                          </span>
                         </div>
-                        <span className="font-mono text-base font-black text-white px-2 py-0.5 bg-black/40 rounded border border-white/5 min-w-[28px] text-center">
+                        <span className="font-mono tabular-nums text-base font-black text-white px-2.5 py-0.5 bg-[#0d0d0d] rounded border border-white/5 min-w-[32px] text-center">
                           {awayScore}
                         </span>
                       </div>
                     </div>
 
                     {/* Footer */}
-                    <div className="mt-4 pt-3 border-t border-[#262626]/80 flex items-center justify-between text-xs text-gray-400">
+                    <div className="mt-4 pt-3 border-t border-[#242424] flex items-center justify-between text-xs text-gray-400">
                       <span className="group-hover:text-[#ff6b35] transition-colors flex items-center gap-1.5 font-medium">
                         {hasStreams ? (
                           <>
@@ -488,12 +499,13 @@ export const FootballView: React.FC = () => {
                             <span className="text-[#ff6b35] font-bold">Watch Live Stream</span>
                           </>
                         ) : (
-                          <>Match Center & Stats &rarr;</>
+                          <span>Match Details &rarr;</span>
                         )}
                       </span>
                       {m.hot && (
                         <span className="flex items-center gap-1 text-[#ff6b35] text-[11px] font-semibold">
-                          <Flame className="w-3.5 h-3.5 fill-current" /> Hot Match
+                          <Flame className="w-3.5 h-3.5 fill-current" />
+                          <span>Featured</span>
                         </span>
                       )}
                     </div>
@@ -505,47 +517,88 @@ export const FootballView: React.FC = () => {
         </section>
       )}
 
-      {/* 2. LEAGUE STANDINGS SECTION */}
+      {/* TAB 2: LEAGUE STANDINGS */}
       {activeTab === 'standings' && (
-        <section className="space-y-6">
-          {/* League Selector Ribbon */}
-          <div className="flex gap-2 overflow-x-auto scrollbar-none pb-2">
-            {POPULAR_LEAGUES.map((league) => {
-              const isSelected = selectedLeague.id === league.id;
-              return (
+        <section className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex gap-2 overflow-x-auto scrollbar-none pb-1">
+              {POPULAR_LEAGUES.map((league) => {
+                const isSelected = selectedLeague.id === league.id;
+                return (
+                  <button
+                    key={league.id}
+                    type="button"
+                    onClick={() => handleSelectLeague(league)}
+                    className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#ff6b35] text-black'
+                        : 'bg-[#141414] text-gray-300 hover:text-white border border-[#262626]'
+                    }`}
+                  >
+                    {league.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-[#141414] border border-[#262626] rounded-xl shrink-0 self-start sm:self-auto">
+              {SEASONS.map((yr) => (
                 <button
-                  key={league.id}
-                  onClick={() => setSelectedLeague(league)}
-                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-all ${
-                    isSelected
-                      ? 'bg-[#ff6b35] text-black shadow-[0_2px_12px_rgba(255,107,53,0.35)]'
-                      : 'bg-[#141414] text-gray-300 hover:text-white hover:bg-[#1a1a1a] border border-[#262626]'
+                  key={yr}
+                  type="button"
+                  onClick={() => setSelectedSeason(yr)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
+                    selectedSeason === yr
+                      ? 'bg-[#ff6b35] text-black'
+                      : 'text-gray-400 hover:text-white'
                   }`}
                 >
-                  {league.name}
+                  {yr}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
 
           {standingsLoading ? (
             <div className="py-24 text-center">
               <div className="w-10 h-10 border-4 border-[#ff6b35] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-gray-400 text-sm">Compiling league table...</p>
+              <p className="text-gray-400 text-sm">Loading league standings...</p>
             </div>
           ) : standings.length === 0 ? (
-            <div className="py-20 text-center bg-[#141414] rounded-2xl border border-[#262626] p-8 max-w-lg mx-auto">
-              <Trophy className="w-12 h-12 text-gray-600 mx-auto mb-3" />
-              <h3 className="text-lg font-bold text-white mb-1">Standings Table Updating</h3>
+            <div className="py-16 text-center bg-[#141414] rounded-2xl border border-[#262626] p-8 max-w-lg mx-auto space-y-3">
+              <Trophy className="w-10 h-10 text-gray-600 mx-auto" />
+              <h2 className="text-base font-bold text-white">No Standings Available Yet</h2>
               <p className="text-gray-400 text-xs leading-relaxed">
-                Table calculations for {selectedLeague.name} ({selectedLeague.season}) are currently updating.
+                Standings for {selectedLeague.name} ({selectedSeason}) have not been published yet. Try another season or select Bundesliga or Champions League.
               </p>
+              <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const b = POPULAR_LEAGUES.find((l) => l.id === 78);
+                    if (b) handleSelectLeague(b);
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-[#ff6b35] text-black text-xs font-bold hover:bg-[#ff8354] transition-colors cursor-pointer"
+                >
+                  View Bundesliga
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cl = POPULAR_LEAGUES.find((l) => l.id === 2);
+                    if (cl) handleSelectLeague(cl);
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-[#1c1c1e] text-white text-xs font-semibold hover:bg-[#262626] transition-colors cursor-pointer"
+                >
+                  View Champions League (2024)
+                </button>
+              </div>
             </div>
           ) : (
-            <div className="bg-[#141414] rounded-2xl border border-[#262626] overflow-hidden shadow-xl">
+            <div className="bg-[#141414] rounded-2xl border border-[#262626] overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-[#1a1a1a] text-gray-400 uppercase text-[11px] font-bold tracking-wider border-b border-[#262626]">
+                  <thead className="bg-[#1a1a1a] text-gray-400 text-[11px] font-bold tracking-wider border-b border-[#262626]">
                     <tr>
                       <th className="py-3.5 px-4 w-12 text-center">#</th>
                       <th className="py-3.5 px-4">Club</th>
@@ -553,17 +606,19 @@ export const FootballView: React.FC = () => {
                       <th className="py-3.5 px-3 text-center">W</th>
                       <th className="py-3.5 px-3 text-center">D</th>
                       <th className="py-3.5 px-3 text-center">L</th>
+                      <th className="py-3.5 px-3 text-center hidden sm:table-cell">GF</th>
+                      <th className="py-3.5 px-3 text-center hidden sm:table-cell">GA</th>
                       <th className="py-3.5 px-3 text-center">GD</th>
-                      <th className="py-3.5 px-4 text-center font-black text-white">PTS</th>
+                      <th className="py-3.5 px-4 text-center text-white">PTS</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#222]">
                     {standings.map((row, idx) => (
                       <tr
-                        key={row.team?.id || idx}
+                        key={`${row.team?.id || idx}-${idx}`}
                         className="hover:bg-[#181818] transition-colors"
                       >
-                        <td className="py-3 px-4 text-center font-mono font-bold text-xs text-gray-400">
+                        <td className="py-3 px-4 text-center font-mono tabular-nums font-bold text-xs text-gray-400">
                           {row.rank || idx + 1}
                         </td>
                         <td className="py-3 px-4">
@@ -583,22 +638,28 @@ export const FootballView: React.FC = () => {
                             </span>
                           </div>
                         </td>
-                        <td className="py-3 px-3 text-center font-mono text-gray-300 text-xs">
-                          {row.played ?? row.all?.played ?? 0}
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-gray-300 text-xs">
+                          {row.played}
                         </td>
-                        <td className="py-3 px-3 text-center font-mono text-gray-300 text-xs">
-                          {row.win ?? row.all?.win ?? 0}
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-gray-300 text-xs">
+                          {row.win}
                         </td>
-                        <td className="py-3 px-3 text-center font-mono text-gray-300 text-xs">
-                          {row.draw ?? row.all?.draw ?? 0}
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-gray-300 text-xs">
+                          {row.draw}
                         </td>
-                        <td className="py-3 px-3 text-center font-mono text-gray-300 text-xs">
-                          {row.lose ?? row.all?.lose ?? 0}
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-gray-300 text-xs">
+                          {row.lose}
                         </td>
-                        <td className="py-3 px-3 text-center font-mono text-gray-300 text-xs">
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-gray-400 text-xs hidden sm:table-cell">
+                          {row.gf}
+                        </td>
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-gray-400 text-xs hidden sm:table-cell">
+                          {row.ga}
+                        </td>
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-gray-300 text-xs">
                           {row.gd > 0 ? `+${row.gd}` : row.gd}
                         </td>
-                        <td className="py-3 px-4 text-center font-mono font-black text-[#ff6b35] text-sm">
+                        <td className="py-3 px-4 text-center font-mono tabular-nums font-black text-[#ff6b35] text-sm">
                           {row.points}
                         </td>
                       </tr>
@@ -611,96 +672,157 @@ export const FootballView: React.FC = () => {
         </section>
       )}
 
-      {/* 3. TOP SCORERS SECTION */}
+      {/* TAB 3: TOP SCORERS */}
       {activeTab === 'scorers' && (
-        <section className="space-y-6">
-          <div className="flex gap-2 overflow-x-auto scrollbar-none pb-2">
-            {POPULAR_LEAGUES.map((league) => {
-              const isSelected = selectedLeague.id === league.id;
-              return (
+        <section className="space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex gap-2 overflow-x-auto scrollbar-none pb-1">
+              {POPULAR_LEAGUES.map((league) => {
+                const isSelected = selectedLeague.id === league.id;
+                return (
+                  <button
+                    key={league.id}
+                    type="button"
+                    onClick={() => handleSelectLeague(league)}
+                    className={`min-h-[40px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-colors cursor-pointer ${
+                      isSelected
+                        ? 'bg-[#ff6b35] text-black'
+                        : 'bg-[#141414] text-gray-300 hover:text-white border border-[#262626]'
+                    }`}
+                  >
+                    {league.name}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="flex items-center gap-1 p-1 bg-[#141414] border border-[#262626] rounded-xl shrink-0 self-start sm:self-auto">
+              {SEASONS.map((yr) => (
                 <button
-                  key={league.id}
-                  onClick={() => setSelectedLeague(league)}
-                  className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold whitespace-nowrap shrink-0 transition-all ${
-                    isSelected
-                      ? 'bg-[#ff6b35] text-black shadow-[0_2px_12px_rgba(255,107,53,0.35)]'
-                      : 'bg-[#141414] text-gray-300 hover:text-white hover:bg-[#1a1a1a] border border-[#262626]'
+                  key={yr}
+                  type="button"
+                  onClick={() => setSelectedSeason(yr)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-mono font-bold transition-colors cursor-pointer ${
+                    selectedSeason === yr
+                      ? 'bg-[#ff6b35] text-black'
+                      : 'text-gray-400 hover:text-white'
                   }`}
                 >
-                  {league.name}
+                  {yr}
                 </button>
-              );
-            })}
+              ))}
+            </div>
           </div>
 
           {scorersLoading ? (
             <div className="py-24 text-center">
               <div className="w-10 h-10 border-4 border-[#ff6b35] border-t-transparent rounded-full animate-spin mx-auto mb-3" />
-              <p className="text-gray-400 text-sm">Loading golden boot statistics...</p>
+              <p className="text-gray-400 text-sm">Loading top scorers...</p>
             </div>
           ) : topScorers.length === 0 ? (
-            <div className="py-20 text-center bg-[#141414] rounded-2xl border border-[#262626] p-8 max-w-lg mx-auto">
-              <Award className="w-12 h-12 text-gray-600 mx-auto mb-3" />
-              <h3 className="text-lg font-bold text-white mb-1">Top Scorers Register</h3>
+            <div className="py-16 text-center bg-[#141414] rounded-2xl border border-[#262626] p-8 max-w-lg mx-auto space-y-3">
+              <Award className="w-10 h-10 text-gray-600 mx-auto" />
+              <h2 className="text-base font-bold text-white">No Top Scorers Available Yet</h2>
               <p className="text-gray-400 text-xs leading-relaxed">
-                Scorer metrics for {selectedLeague.name} are processing.
+                Goalscorer stats for {selectedLeague.name} ({selectedSeason}) are not available yet. Try La Liga or Eredivisie.
               </p>
+              <div className="flex items-center justify-center gap-2 pt-1 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const laLiga = POPULAR_LEAGUES.find((l) => l.id === 140);
+                    if (laLiga) handleSelectLeague(laLiga);
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-[#ff6b35] text-black text-xs font-bold hover:bg-[#ff8354] transition-colors cursor-pointer"
+                >
+                  View La Liga Scorers
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const ered = POPULAR_LEAGUES.find((l) => l.id === 88);
+                    if (ered) handleSelectLeague(ered);
+                  }}
+                  className="px-3.5 py-2 rounded-lg bg-[#1c1c1e] text-white text-xs font-semibold hover:bg-[#262626] transition-colors cursor-pointer"
+                >
+                  View Eredivisie Scorers
+                </button>
+              </div>
             </div>
           ) : (
-            <div className="bg-[#141414] rounded-2xl border border-[#262626] overflow-hidden shadow-xl">
+            <div className="bg-[#141414] rounded-2xl border border-[#262626] overflow-hidden">
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-sm">
-                  <thead className="bg-[#1a1a1a] text-gray-400 uppercase text-[11px] font-bold tracking-wider border-b border-[#262626]">
+                  <thead className="bg-[#1a1a1a] text-gray-400 text-[11px] font-bold tracking-wider border-b border-[#262626]">
                     <tr>
                       <th className="py-3.5 px-4 w-12 text-center">#</th>
                       <th className="py-3.5 px-4">Player</th>
                       <th className="py-3.5 px-4">Club</th>
-                      <th className="py-3.5 px-3 text-center font-black text-white">Goals</th>
+                      <th className="py-3.5 px-3 text-center hidden sm:table-cell">Apps</th>
+                      <th className="py-3.5 px-3 text-center hidden sm:table-cell">Assists</th>
+                      <th className="py-3.5 px-3 text-center hidden md:table-cell">Rating</th>
+                      <th className="py-3.5 px-4 text-center text-white">Goals</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#222]">
-                    {topScorers.map((scorer, idx) => {
-                      const stats = scorer.statistics?.[0];
-                      const goals = stats?.goals?.total ?? 0;
-                      return (
-                        <tr key={scorer.player?.id || idx} className="hover:bg-[#181818] transition-colors">
-                          <td className="py-3 px-4 text-center font-mono font-bold text-xs text-gray-400">
-                            {idx + 1}
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-3">
-                              {scorer.player?.photo && (
-                                <img
-                                  src={scorer.player.photo}
-                                  alt={scorer.player.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-8 h-8 rounded-full object-cover shrink-0 border border-white/10"
-                                />
-                              )}
-                              <span className="font-semibold text-white text-xs sm:text-sm">
+                    {topScorers.map((scorer, idx) => (
+                      <tr key={scorer.player?.id || idx} className="hover:bg-[#181818] transition-colors">
+                        <td className="py-3 px-4 text-center font-mono tabular-nums font-bold text-xs text-gray-400">
+                          {idx + 1}
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-3">
+                            {scorer.player?.photo ? (
+                              <img
+                                src={scorer.player.photo}
+                                alt={scorer.player.name}
+                                referrerPolicy="no-referrer"
+                                className="w-8 h-8 rounded-full object-cover shrink-0 border border-white/10"
+                              />
+                            ) : (
+                              <Shield className="w-6 h-6 text-gray-600 shrink-0" />
+                            )}
+                            <div className="min-w-0">
+                              <span className="font-semibold text-white text-xs sm:text-sm block truncate">
                                 {scorer.player?.name}
                               </span>
-                            </div>
-                          </td>
-                          <td className="py-3 px-4">
-                            <div className="flex items-center gap-2">
-                              {stats?.team?.logo && (
-                                <img
-                                  src={stats.team.logo}
-                                  alt={stats.team.name}
-                                  referrerPolicy="no-referrer"
-                                  className="w-5 h-5 object-contain"
-                                />
+                              {scorer.player?.nationality && (
+                                <span className="text-[11px] text-gray-400 block">
+                                  {scorer.player.nationality}
+                                </span>
                               )}
-                              <span className="text-gray-300 text-xs sm:text-sm">{stats?.team?.name || '-'}</span>
                             </div>
-                          </td>
-                          <td className="py-3 px-3 text-center font-mono font-black text-base text-[#ff6b35]">
-                            {goals}
-                          </td>
-                        </tr>
-                      );
-                    })}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4">
+                          <div className="flex items-center gap-2">
+                            {scorer.team?.logo ? (
+                              <img
+                                src={scorer.team.logo}
+                                alt={scorer.team.name}
+                                referrerPolicy="no-referrer"
+                                className="w-5 h-5 object-contain shrink-0"
+                              />
+                            ) : (
+                              <Shield className="w-4 h-4 text-gray-600 shrink-0" />
+                            )}
+                            <span className="text-gray-300 text-xs sm:text-sm">{scorer.team?.name || '-'}</span>
+                          </div>
+                        </td>
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-gray-300 text-xs hidden sm:table-cell">
+                          {scorer.games}
+                        </td>
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-gray-300 text-xs hidden sm:table-cell">
+                          {scorer.assists}
+                        </td>
+                        <td className="py-3 px-3 text-center font-mono tabular-nums text-emerald-400 text-xs hidden md:table-cell">
+                          {scorer.rating || '-'}
+                        </td>
+                        <td className="py-3 px-4 text-center font-mono tabular-nums font-black text-base text-[#ff6b35]">
+                          {scorer.goals}
+                        </td>
+                      </tr>
+                    ))}
                   </tbody>
                 </table>
               </div>
@@ -709,38 +831,106 @@ export const FootballView: React.FC = () => {
         </section>
       )}
 
+      {/* TAB 4: LIVE SPORTS CHANNELS */}
+      {activeTab === 'channels' && (
+        <section className="space-y-6">
+          {selectedChannel && selectedChannel.streams && selectedChannel.streams.length > 0 && (
+            <div className="bg-[#141414] rounded-2xl border border-[#262626] p-4 sm:p-6">
+              <div className="flex items-center justify-between mb-3 pb-3 border-b border-[#262626]">
+                <div className="flex items-center gap-3">
+                  <img
+                    src={selectedChannel.logo}
+                    alt={selectedChannel.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = '/channel1-logo.jpg';
+                    }}
+                    className="w-10 h-10 object-cover rounded-xl border border-white/10"
+                  />
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-base sm:text-lg font-black text-white">{selectedChannel.name}</h2>
+                      <span className="text-[11px] font-black text-red-400 flex items-center gap-1">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500 animate-pulse" />
+                        <span>LIVE</span>
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <LiveStreamPlayer
+                streams={selectedChannel.streams}
+                title={selectedChannel.name}
+                channelLogo={selectedChannel.logo}
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+            {channels.map((ch) => (
+              <button
+                key={ch.id}
+                type="button"
+                onClick={() => setSelectedChannel(ch)}
+                className="p-4 rounded-2xl border bg-[#141414] border-[#ff6b35] flex items-center gap-4 text-left cursor-pointer"
+              >
+                <div className="relative w-14 h-14 rounded-xl overflow-hidden bg-black/60 border border-white/10 shrink-0 flex items-center justify-center">
+                  <img
+                    src={ch.logo}
+                    alt={ch.name}
+                    referrerPolicy="no-referrer"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = '/channel1-logo.jpg';
+                    }}
+                    className="w-full h-full object-cover"
+                  />
+                </div>
+
+                <div className="flex-1 min-w-0">
+                  <h3 className="font-black text-white text-base truncate">{ch.name}</h3>
+                  <p className="text-xs text-[#ff6b35] font-semibold mt-0.5 flex items-center gap-1">
+                    <Play className="w-3 h-3 fill-current" />
+                    <span>Broadcasting Live</span>
+                  </p>
+                </div>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
+
       {/* Match Details & Live Broadcast Modal */}
       {selectedMatch && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
           <div className="bg-[#141414] border border-[#2a2a2a] rounded-2xl max-w-3xl w-full p-5 sm:p-7 shadow-2xl relative animate-fadeIn my-auto max-h-[92vh] overflow-y-auto">
             <button
+              type="button"
               onClick={() => setSelectedMatch(null)}
-              className="absolute top-4 right-4 p-1.5 rounded-full bg-[#262626] text-gray-400 hover:text-white transition-colors z-10"
+              className="absolute top-4 right-4 p-2 rounded-full bg-[#262626] text-gray-400 hover:text-white transition-colors z-10 cursor-pointer"
+              aria-label="Close"
             >
               <X className="w-5 h-5" />
             </button>
 
-            {/* Modal Title */}
             <div className="text-center mb-4">
-              <span className="px-3 py-0.5 rounded-full text-[10px] font-black bg-[#ff6b35]/20 text-[#ff6b35] border border-[#ff6b35]/30 uppercase tracking-wider">
-                {selectedMatch.league?.name || 'Live Match Center'}
-              </span>
-              <h3 className="text-xl font-black text-white mt-2">
+              <p className="text-xs font-semibold text-[#ff6b35]">
+                {selectedMatch.league?.name || 'Match Center'}
+              </p>
+              <h2 className="text-xl font-black text-white mt-1">
                 {selectedMatch.home?.name || 'Home'} vs {selectedMatch.away?.name || 'Away'}
-              </h3>
+              </h2>
             </div>
 
-            {/* Live Video Player (If match has stream feeds) */}
-            {selectedMatch.streams && selectedMatch.streams.length > 0 ? (
+            {selectedMatch.streams && selectedMatch.streams.length > 0 && (
               <div className="mb-4">
                 <LiveStreamPlayer
                   streams={selectedMatch.streams}
                   title={`${selectedMatch.home?.name} vs ${selectedMatch.away?.name}`}
                 />
               </div>
-            ) : null}
+            )}
 
-            {/* Scorecard */}
             <div className="flex items-center justify-between gap-4 py-4 px-4 bg-[#1a1a1a] rounded-xl border border-[#262626] my-4">
               <div className="text-center flex-1">
                 {selectedMatch.home?.img ? (
@@ -757,11 +947,20 @@ export const FootballView: React.FC = () => {
               </div>
 
               <div className="text-center px-4">
-                <span className="text-3xl font-black font-mono text-white block">
-                  {selectedMatch.score?.home ?? 0} - {selectedMatch.score?.away ?? 0}
+                <span className="text-3xl font-black font-mono tabular-nums text-white block">
+                  {selectedMatch.score?.home ?? (selectedMatch.live ? 0 : '-')} - {selectedMatch.score?.away ?? (selectedMatch.live ? 0 : '-')}
                 </span>
-                <span className="text-[11px] text-red-400 font-black tracking-wider mt-1 block uppercase">
-                  {selectedMatch.live ? 'LIVE MATCH' : 'FIXTURE'}
+                <span className={`text-[11px] font-bold mt-1 block ${selectedMatch.live ? 'text-red-400' : 'text-gray-400'}`}>
+                  {selectedMatch.live
+                    ? `LIVE ${selectedMatch.state ? `· ${selectedMatch.state}` : ''}`
+                    : selectedMatch.kickoff
+                    ? new Date(selectedMatch.kickoff).toLocaleString([], {
+                        month: 'short',
+                        day: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'Scheduled'}
                 </span>
               </div>
 
@@ -780,13 +979,12 @@ export const FootballView: React.FC = () => {
               </div>
             </div>
 
-            {/* Fixture Analytics or Stream fallback info */}
             {fixtureLoading ? (
               <div className="py-6 text-center text-xs text-gray-400">
                 <div className="w-6 h-6 border-2 border-[#ff6b35] border-t-transparent rounded-full animate-spin mx-auto mb-2" />
-                Retrieving detailed match telemetry...
+                <span>Loading match details...</span>
               </div>
-            ) : fixtureData ? (
+            ) : fixtureData && (fixtureData.venue || fixtureData.referee || fixtureData.events?.length > 0) ? (
               <div className="bg-[#181818] p-4 rounded-xl border border-[#262626] text-xs text-gray-300 space-y-2 mb-4">
                 <div className="flex justify-between border-b border-[#262626] pb-1.5 font-semibold text-gray-400">
                   <span>Venue: {fixtureData.venue?.name || 'Stadium'}</span>
@@ -794,11 +992,11 @@ export const FootballView: React.FC = () => {
                 </div>
                 {fixtureData.events && fixtureData.events.length > 0 && (
                   <div className="pt-2">
-                    <span className="font-bold text-white block mb-1 text-xs">Recent Match Events:</span>
+                    <span className="font-bold text-white block mb-1 text-xs">Match Events:</span>
                     <div className="space-y-1">
-                      {fixtureData.events.slice(-4).map((ev: any, idx: number) => (
+                      {fixtureData.events.slice(-6).map((ev: any, idx: number) => (
                         <div key={idx} className="flex items-center justify-between text-[11px] text-gray-400">
-                          <span>{ev.time?.elapsed}' {ev.player?.name} ({ev.team?.name})</span>
+                          <span>{ev.time?.elapsed}&apos; {ev.player?.name} ({ev.team?.name})</span>
                           <span className="font-mono text-[#ff6b35]">{ev.type}</span>
                         </div>
                       ))}
@@ -810,10 +1008,11 @@ export const FootballView: React.FC = () => {
 
             <div className="text-center pt-2">
               <button
+                type="button"
                 onClick={() => setSelectedMatch(null)}
-                className="w-full py-2.5 bg-[#ff6b35] text-black font-bold text-xs rounded-xl hover:bg-[#ff8354] transition-colors"
+                className="w-full py-2.5 bg-[#ff6b35] text-black font-bold text-xs rounded-xl hover:bg-[#ff8354] transition-colors cursor-pointer"
               >
-                Close Match Center
+                Close
               </button>
             </div>
           </div>

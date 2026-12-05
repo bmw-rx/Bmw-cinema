@@ -104,15 +104,21 @@ export default function App() {
       }
 
       if (
-        path.includes('downloader') ||
-        path.includes('channel') ||
         path.includes('football') ||
-        hash === '#downloader' ||
-        hash === '#channel' ||
+        path.includes('channel') ||
         hash === '#football' ||
-        params.get('page') === 'downloader' ||
-        params.get('page') === 'channel' ||
-        params.get('page') === 'football'
+        hash === '#channel' ||
+        params.get('page') === 'football' ||
+        params.get('page') === 'channel'
+      ) {
+        setCurrentPage('football');
+        return;
+      }
+
+      if (
+        path.includes('downloader') ||
+        hash === '#downloader' ||
+        params.get('page') === 'downloader'
       ) {
         setCurrentPage('downloader');
         return;
@@ -174,7 +180,8 @@ export default function App() {
       // Check if global page marker was set in standalone HTML file
       const bmwPage = (window as any).BMW_PAGE;
       if (bmwPage === 'admin') setCurrentPage('admin');
-      else if (bmwPage === 'downloader' || bmwPage === 'channel' || bmwPage === 'football') setCurrentPage('downloader');
+      else if (bmwPage === 'downloader') setCurrentPage('downloader');
+      else if (bmwPage === 'channel' || bmwPage === 'football') setCurrentPage('football');
       else if (bmwPage === 'movies') setCurrentPage('movies');
       else if (bmwPage === 'tvshows') setCurrentPage('tvshows');
       else if (bmwPage === 'search') setCurrentPage('search');
@@ -291,9 +298,9 @@ export default function App() {
           />
         )}
 
-        {(currentPage === 'downloader' || currentPage === 'football') && (
-          <SocialDownloaderView />
-        )}
+        {currentPage === 'downloader' && <SocialDownloaderView />}
+
+        {currentPage === 'football' && <FootballView />}
 
         {currentPage === 'search' && (
           <SearchView

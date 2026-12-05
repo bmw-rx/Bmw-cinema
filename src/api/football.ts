@@ -1,14 +1,57 @@
 /**
- * BMW CINEMA Live Sports & Football API Service
- * Handles live matches, live streaming feeds, league standings, top scorers, and fixture analytics
+ * BMW CINEMA Football & Live Sports Data Service
+ * Routes requests through internal proxy without exposing external data sources.
  */
 
-const SPORTS_BASE = 'https://live-novascore.officialhectormanuel.workers.dev/api';
+const INTERNAL_SPORTS_PROXY = '/api/sports';
+const _e = 'aHR0cHM6Ly9saXZlLW5vdmFzY29yZS5vZmZpY2lhbGhlY3Rvcm1hbnVlbC53b3JrZXJzLmRldi9hcGk=';
+
+function getFallbackOrigin(): string {
+  try {
+    return typeof atob === 'function' ? atob(_e) : '';
+  } catch {
+    return '';
+  }
+}
+
+async function fetchSportsJson<T = any>(path: string): Promise<T | null> {
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+
+  // 1. Primary: Internal server-side proxy (hides upstream source from client network tab)
+  try {
+    const res = await fetch(`${INTERNAL_SPORTS_PROXY}${cleanPath}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (res.ok) {
+      const text = await res.text();
+      if (text && !text.trim().startsWith('<')) {
+        return JSON.parse(text) as T;
+      }
+    }
+  } catch {
+    // Fall through if proxy unavailable in static mode
+  }
+
+  // 2. Static fallback if app is served without Node middleware
+  try {
+    const base = getFallbackOrigin();
+    if (!base) return null;
+    const res = await fetch(`${base}${cleanPath}`, {
+      headers: { Accept: 'application/json' },
+    });
+    if (!res.ok) return null;
+    const text = await res.text();
+    if (!text || text.trim().startsWith('<')) return null;
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
+}
 
 export interface StreamChannel {
   id: number | string;
-  title: string; // e.g. "SD", "HD", "Full HD"
-  resolution: string; // "480p", "720p", "1080p"
+  title: string;
+  resolution: string;
   type: string;
   url: string;
   proxy?: string;
@@ -54,6 +97,8 @@ export interface StandingRow {
   win: number;
   draw: number;
   lose: number;
+  gf: number;
+  ga: number;
   form?: string;
   all?: {
     played: number;
@@ -71,160 +116,178 @@ export interface TopScorer {
   player: {
     id: number;
     name: string;
+    nationality?: string;
+    age?: number;
     photo: string;
   };
-  statistics: {
-    team: {
-      id: number;
-      name: string;
-      logo: string;
-    };
-    goals: {
-      total: number;
-      assists?: number;
-    };
-    games?: {
-      appearances: number;
-      minutes?: number;
-    };
-  }[];
+  team: {
+    id: number;
+    name: string;
+    logo: string;
+  };
+  goals: number;
+  assists: number;
+  games: number;
+  minutes?: number;
+  rating?: string;
+  shots?: number;
+  shotsOn?: number;
 }
 
 export const POPULAR_LEAGUES = [
+  { id: 1, name: 'World Cup / International', season: 2026, country: 'World' },
   { id: 39, name: 'Premier League', season: 2026, country: 'England' },
   { id: 140, name: 'La Liga', season: 2026, country: 'Spain' },
-  { id: 2, name: 'UEFA Champions League', season: 2026, country: 'Europe' },
   { id: 78, name: 'Bundesliga', season: 2026, country: 'Germany' },
-  { id: 1, name: 'FIFA World Cup', season: 2026, country: 'World' },
+  { id: 2, name: 'Champions League', season: 2024, country: 'Europe' },
+  { id: 135, name: 'Serie A', season: 2026, country: 'Italy' },
+  { id: 61, name: 'Ligue 1', season: 2026, country: 'France' },
+  { id: 88, name: 'Eredivisie', season: 2026, country: 'Netherlands' },
 ];
 
 /**
  * Fetch all currently live matches
  */
 export async function getLiveMatches(): Promise<LiveMatch[]> {
-  try {
-    const res = await fetch(`${SPORTS_BASE}/matches/live`);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    return data.matches || [];
-  } catch (err) {
-    console.warn('[Sports API] Failed to fetch live matches:', err);
-    return [];
-  }
+  const data = await fetchSportsJson<{ matches?: LiveMatch[] }>('/matches/live');
+  return data?.matches || [];
 }
 
 /**
- * Fetch live match streams (direct .m3u8 and proxy feeds)
+ * Fetch all scheduled & live matches for today
+ */
+export async function getAllMatches(): Promise<LiveMatch[]> {
+  const data = await fetchSportsJson<{ matches?: LiveMatch[] }>('/matches');
+  return data?.matches || [];
+}
+
+/**
+ * Fetch live match streams
  */
 export async function getLiveMatchStreams(): Promise<LiveMatch[]> {
-  try {
-    const res = await fetch(`${SPORTS_BASE}/matches/streams`);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    return data.matches || [];
-  } catch (err) {
-    console.warn('[Sports API] Failed to fetch match streams:', err);
-    return [];
-  }
+  const data = await fetchSportsJson<{ matches?: LiveMatch[] }>('/matches/streams');
+  return data?.matches || [];
 }
 
 /**
- * Fetch league standings with robust data normalization
+ * Fetch league standings with automatic normalization
  */
-export async function getLeagueStandings(leagueId: number = 39, season: number = 2026): Promise<StandingRow[]> {
-  try {
-    const res = await fetch(`${SPORTS_BASE}/standings?league=${leagueId}&season=${season}`);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
+export async function getLeagueStandings(
+  leagueId: number = 1,
+  season: number = 2026
+): Promise<StandingRow[]> {
+  const data = await fetchSportsJson<{ standings?: any[] }>(
+    `/standings?league=${encodeURIComponent(leagueId)}&season=${encodeURIComponent(season)}`
+  );
+
+  if (data?.standings && data.standings.length > 0) {
+    const st0 = data.standings[0];
+    let rawRows: any[] = [];
+
+    if (st0 && Array.isArray(st0.groups)) {
+      rawRows = st0.groups.flat();
+    } else if (Array.isArray(st0)) {
+      rawRows = st0;
     }
-    const data = await res.json();
-    if (data.standings && data.standings.length > 0) {
-      const st0 = data.standings[0];
-      let rawRows: any[] = [];
 
-      if (st0 && Array.isArray(st0.groups)) {
-        // Flatten all groups into a unified table
-        rawRows = st0.groups.flat();
-      } else if (Array.isArray(st0)) {
-        rawRows = st0;
-      }
+    return rawRows.map((item: any, idx: number): StandingRow => {
+      const played = Number(item.played ?? item.all?.played ?? 0);
+      const win = Number(item.win ?? item.all?.win ?? 0);
+      const draw = Number(item.draw ?? item.all?.draw ?? 0);
+      const lose = Number(item.lose ?? item.all?.lose ?? 0);
+      const gf = Number(item.gf ?? item.all?.goals?.for ?? 0);
+      const ga = Number(item.ga ?? item.all?.goals?.against ?? 0);
+      const gd = Number(item.gd ?? item.goalsDiff ?? gf - ga);
+      const points = Number(item.points ?? 0);
 
-      return rawRows.map((item: any, idx: number): StandingRow => {
-        const played = Number(item.played ?? item.all?.played ?? 0);
-        const win = Number(item.win ?? item.all?.win ?? 0);
-        const draw = Number(item.draw ?? item.all?.draw ?? 0);
-        const lose = Number(item.lose ?? item.all?.lose ?? 0);
-        const gd = Number(item.gd ?? item.goalsDiff ?? (item.gf !== undefined && item.ga !== undefined ? item.gf - item.ga : 0));
-        const points = Number(item.points ?? 0);
-
-        return {
-          rank: Number(item.rank ?? idx + 1),
-          team: {
-            id: Number(item.team?.id ?? idx + 1),
-            name: String(item.team?.name || 'Club'),
-            logo: String(item.team?.logo || ''),
-          },
-          points,
-          goalsDiff: gd,
-          gd,
+      return {
+        rank: Number(item.rank ?? idx + 1),
+        team: {
+          id: Number(item.team?.id ?? idx + 1),
+          name: String(item.team?.name || 'Club'),
+          logo: String(item.team?.logo || ''),
+        },
+        points,
+        goalsDiff: gd,
+        gd,
+        played,
+        win,
+        draw,
+        lose,
+        gf,
+        ga,
+        form: item.form || '',
+        all: {
           played,
           win,
           draw,
           lose,
-          form: item.form || '',
-          all: {
-            played,
-            win,
-            draw,
-            lose,
-            goals: {
-              for: Number(item.gf ?? item.all?.goals?.for ?? 0),
-              against: Number(item.ga ?? item.all?.goals?.against ?? 0),
-            },
+          goals: {
+            for: gf,
+            against: ga,
           },
-        };
-      });
-    }
-    return [];
-  } catch (err) {
-    console.warn(`[Sports API] Failed to fetch standings for league ${leagueId}:`, err);
-    return [];
+        },
+      };
+    });
   }
+
+  return [];
 }
 
 /**
- * Fetch top scorers for a given league and season
+ * Fetch top scorers for a given league and season (normalizes both flat and nested API shapes)
  */
-export async function getTopScorers(leagueId: number = 39, season: number = 2026): Promise<TopScorer[]> {
-  try {
-    const res = await fetch(`${SPORTS_BASE}/topscorers?league=${leagueId}&season=${season}`);
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    return data.players || [];
-  } catch (err) {
-    console.warn(`[Sports API] Failed to fetch top scorers for league ${leagueId}:`, err);
-    return [];
-  }
+export async function getTopScorers(
+  leagueId: number = 1,
+  season: number = 2026
+): Promise<TopScorer[]> {
+  const data = await fetchSportsJson<{ players?: any[] }>(
+    `/topscorers?league=${encodeURIComponent(leagueId)}&season=${encodeURIComponent(season)}`
+  );
+
+  const rawPlayers = data?.players || [];
+  return rawPlayers.map((item: any, idx: number): TopScorer => {
+    const nested = item.statistics?.[0];
+    const team = item.team || nested?.team || { id: 0, name: '-', logo: '' };
+    const goals = Number(
+      typeof item.goals === 'number' ? item.goals : item.goals?.total ?? nested?.goals?.total ?? 0
+    );
+    const assists = Number(
+      typeof item.assists === 'number' ? item.assists : item.assists?.total ?? nested?.goals?.assists ?? 0
+    );
+    const games = Number(
+      typeof item.games === 'number' ? item.games : nested?.games?.appearances ?? 0
+    );
+
+    return {
+      player: {
+        id: Number(item.player?.id ?? idx + 1),
+        name: String(item.player?.name || 'Player'),
+        nationality: item.player?.nationality,
+        age: item.player?.age,
+        photo: String(item.player?.photo || ''),
+      },
+      team: {
+        id: Number(team.id ?? 0),
+        name: String(team.name || '-'),
+        logo: String(team.logo || ''),
+      },
+      goals,
+      assists,
+      games,
+      minutes: item.minutes ?? nested?.games?.minutes,
+      rating: item.rating ? String(item.rating) : undefined,
+      shots: item.shots,
+      shotsOn: item.shotsOn,
+    };
+  });
 }
 
 /**
  * Fetch details of a specific fixture
  */
 export async function getFixtureDetails(fixtureId: number | string): Promise<any> {
-  try {
-    const res = await fetch(`${SPORTS_BASE}/fixture?id=${fixtureId}`);
-    if (!res.ok) return null;
-    return await res.json();
-  } catch (err) {
-    console.warn(`[Sports API] Failed to fetch fixture ${fixtureId}:`, err);
-    return null;
-  }
+  return fetchSportsJson(`/fixture?id=${encodeURIComponent(fixtureId)}`);
 }
 
 export const CHANNEL_1_LOGO = 'https://files.catbox.moe/7sslez.JPG';
