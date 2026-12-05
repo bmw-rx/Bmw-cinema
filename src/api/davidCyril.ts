@@ -197,27 +197,51 @@ export async function fetchAutomaticDownloads(
       id: 'fb-4k',
       label: 'Download 4K Ultra HD (Cinema Master)',
       quality: '4K Ultra HD',
-      targetUrl: `https://autoembed.co/movie/tmdb/${movieId || 550}`,
+      targetUrl: `https://embedmaster.link/movie/${movieId || 550}`,
       size: '~5.8 GB',
       sourceType: 'mirror',
     },
   ];
 }
 
-/**
- * Get AutoEmbed movie streaming URL
- */
-export function getAutoEmbedUrl(tmdbId: number | string): string {
-  return `https://autoembed.co/movie/tmdb/${tmdbId}`;
+export interface MovieStreamServer {
+  id: 'server1' | 'server2';
+  label: string;
+  url: string;
 }
 
 /**
- * Get AutoEmbed TV streaming URL
+ * Get available movie streaming servers (Server 1 & Server 2)
+ */
+export function getMovieEmbedStreams(tmdbId: number | string): MovieStreamServer[] {
+  return [
+    {
+      id: 'server1',
+      label: 'Server 1 (HD)',
+      url: `https://embedmaster.link/movie/${tmdbId}`,
+    },
+    {
+      id: 'server2',
+      label: 'Server 2 (Fast)',
+      url: `https://vidcore.org/embed/movie/${tmdbId}`,
+    },
+  ];
+}
+
+/**
+ * Get primary movie streaming URL
+ */
+export function getAutoEmbedUrl(tmdbId: number | string): string {
+  return `https://embedmaster.link/movie/${tmdbId}`;
+}
+
+/**
+ * Get TV streaming URL
  */
 export function getAutoEmbedTvUrl(
   tmdbId: number | string,
   season: number = 1,
   episode: number = 1
 ): string {
-  return `https://autoembed.co/tv/tmdb/${tmdbId}/${season}/${episode}`;
+  return `https://embedmaster.link/tv/${tmdbId}/${season}/${episode}`;
 }

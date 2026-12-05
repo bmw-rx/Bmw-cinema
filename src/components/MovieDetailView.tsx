@@ -18,7 +18,7 @@ import {
 } from '../api/tmdb';
 import {
   fetchAutomaticDownloads,
-  getAutoEmbedUrl,
+  getMovieEmbedStreams,
   AutoDownloadOption,
 } from '../api/davidCyril';
 import { isFavorite, toggleFavorite, addToWatchHistory } from '../services/storage';
@@ -43,7 +43,8 @@ export const MovieDetailView: React.FC<MovieDetailViewProps> = ({
   const [error, setError] = useState<string | null>(null);
 
   // Player State
-  const [activePlayer, setActivePlayer] = useState<'autoembed' | 'trailer'>('autoembed');
+  const [activePlayer, setActivePlayer] = useState<'stream' | 'trailer'>('stream');
+  const [selectedServerId, setSelectedServerId] = useState<'server1' | 'server2'>('server1');
   const [trailerKey, setTrailerKey] = useState<string | null>(null);
 
   // Automatic Download State
@@ -61,6 +62,8 @@ export const MovieDetailView: React.FC<MovieDetailViewProps> = ({
       setLoading(true);
       setError(null);
       setDownloadsLoading(true);
+      setActivePlayer('stream');
+      setSelectedServerId('server1');
 
       try {
         // 1. Fetch TMDB details
@@ -85,7 +88,7 @@ export const MovieDetailView: React.FC<MovieDetailViewProps> = ({
         // 2. Automatically retrieve download links silently in background
         const movieTitle = details.title || details.original_title || '';
         try {
-          const autoDl = await fetchAutomaticDownloads(movieTitle);
+          const autoDl = await fetchAutomaticDownloads(movieTitle, details.id);
           if (isMounted) {
             setDownloads(autoDl);
           }
@@ -161,7 +164,9 @@ export const MovieDetailView: React.FC<MovieDetailViewProps> = ({
   }
 
   const posterUrl = getPosterUrl(movie.poster_path);
-  const autoEmbedStreamUrl = getAutoEmbedUrl(movie.id);
+  const streamServers = getMovieEmbedStreams(movie.id);
+  const currentStream =
+    streamServers.find((server) => server.id === selectedServerId) || streamServers[0];
   const releaseYear = movie.release_date
     ? new Date(movie.release_date).getFullYear()
     : '2026';
@@ -321,14 +326,14 @@ export const MovieDetailView: React.FC<MovieDetailViewProps> = ({
         </div>
       </div>
 
-      {/* VIDEO PLAYER SECTION (Powered by AutoEmbed) */}
+      {/* VIDEO PLAYER SECTION */}
       <section
         id="video-player-section"
         className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 my-12"
       >
         <div className="bg-[#141414] rounded-2xl border border-[#262626] overflow-hidden shadow-2xl">
           {/* Header */}
-          <div className="p-4 sm:p-5 border-b border-[#262626] flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="p-4 sm:p-5 border-b border-[#262626] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <div className="w-3 h-3 rounded-full bg-[#ff6b35]" />
               <h2 className="text-lg font-bold text-white">
@@ -336,40 +341,63 @@ export const MovieDetailView: React.FC<MovieDetailViewProps> = ({
               </h2>
             </div>
 
-            {/* Mode Switch Tabs */}
-            <div className="flex items-center gap-2 p-1 bg-[#1a1a1a] rounded-lg self-start sm:self-auto">
-              <button
-                onClick={() => setActivePlayer('autoembed')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                  activePlayer === 'autoembed'
-                    ? 'bg-[#ff6b35] text-black shadow-sm'
-                    : 'text-gray-400 hover:text-white'
-                }`}
-              >
-                AutoEmbed Cinema Player
-              </button>
-              <button
-                onClick={() => setActivePlayer('trailer')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                  activePlayer === 'trailer'
-                    ? 'bg-[#ff6b35] text-black shadow-sm'
-                    : 'text-gray-400 hover:text-white'
-                }`}
-              >
-                Official HD Trailer
-              </button>
+            <div className="flex flex-wrap items-center gap-3">
+              {/* Stream Server Switcher */}
+              {activePlayer === 'stream' && (
+                <div className="flex items-center gap-1.5 p-1 bg-[#1a1a1a] rounded-lg border border-[#262626]">
+                  {streamServers.map((server) => (
+                    <button
+                      key={server.id}
+                      onClick={() => setSelectedServerId(server.id)}
+                      className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                        selectedServerId === server.id
+                          ? 'bg-white text-black shadow-sm'
+                          : 'text-gray-400 hover:text-white'
+                      }`}
+                    >
+                      {server.label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {/* Mode Switch Tabs */}
+              <div className="flex items-center gap-2 p-1 bg-[#1a1a1a] rounded-lg">
+                <button
+                  onClick={() => setActivePlayer('stream')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                    activePlayer === 'stream'
+                      ? 'bg-[#ff6b35] text-black shadow-sm'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  Watch Movie
+                </button>
+                <button
+                  onClick={() => setActivePlayer('trailer')}
+                  className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
+                    activePlayer === 'trailer'
+                      ? 'bg-[#ff6b35] text-black shadow-sm'
+                      : 'text-gray-400 hover:text-white'
+                  }`}
+                >
+                  Official HD Trailer
+                </button>
+              </div>
             </div>
           </div>
 
           {/* Player Screen */}
           <div id="videoContainer" className="relative aspect-video w-full bg-black flex items-center justify-center">
-            {activePlayer === 'autoembed' ? (
+            {activePlayer === 'stream' ? (
               <iframe
+                key={currentStream.url}
                 id="streamIframe"
-                src={autoEmbedStreamUrl}
-                title={`${movie.title} AutoEmbed Stream`}
+                src={currentStream.url}
+                title={`${movie.title} ${currentStream.label}`}
                 allowFullScreen
-                allow="autoplay; encrypted-media; picture-in-picture"
+                referrerPolicy="no-referrer"
+                allow="autoplay; fullscreen; encrypted-media; picture-in-picture"
                 className="w-full h-full border-0"
               />
             ) : trailerKey ? (
@@ -392,9 +420,11 @@ export const MovieDetailView: React.FC<MovieDetailViewProps> = ({
           <div className="p-4 bg-[#141414] border-t border-[#262626] flex flex-wrap items-center justify-between gap-3 text-xs text-gray-400">
             <div className="flex items-center gap-2">
               <span className="w-2 h-2 rounded-full bg-emerald-500" />
-              <span>Status: AutoEmbed Cinema Stream Active</span>
+              <span>
+                Status: {activePlayer === 'stream' ? `${currentStream.label} Stream Active` : 'Official Trailer'}
+              </span>
             </div>
-            <span>Compatible with all modern browsers, mobile devices, and Smart TVs</span>
+            <span>If one server does not load, switch between Server 1 and Server 2 above.</span>
           </div>
         </div>
       </section>
