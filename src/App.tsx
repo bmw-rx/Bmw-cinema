@@ -10,7 +10,7 @@ import { FavoritesView } from './components/FavoritesView';
 import { MovieDetailView } from './components/MovieDetailView';
 import { AuthView } from './components/AuthView';
 import { AdminPanel } from './components/AdminPanel';
-import { WhatsAppBotView } from './components/WhatsAppBotView';
+import { AnimeView } from './components/AnimeView';
 import { AdultView } from './components/AdultView';
 import { SocialDownloaderView } from './components/SocialDownloaderView';
 import { TikTokFollowAd } from './components/TikTokFollowAd';
@@ -25,7 +25,7 @@ import {
 import { subscribeToAuth } from './services/auth';
 import { User } from 'firebase/auth';
 
-export type PageRoute = 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'movie' | 'auth' | 'admin' | 'whatsappbot' | 'adult';
+export type PageRoute = 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'movie' | 'auth' | 'admin' | 'anime' | 'adult';
 
 export default function App() {
   const [currentPage, setCurrentPage] = useState<PageRoute>('home');
@@ -150,13 +150,16 @@ export default function App() {
       }
 
       if (
+        path.includes('anime') ||
         path.includes('whatsapp') ||
+        hash === '#anime' ||
         hash === '#whatsappbot' ||
         hash === '#whatsapp-bot' ||
+        params.get('page') === 'anime' ||
         params.get('page') === 'whatsappbot' ||
         params.get('page') === 'whatsapp-bot'
       ) {
-        setCurrentPage('whatsappbot');
+        setCurrentPage('anime');
         return;
       }
 
@@ -187,7 +190,7 @@ export default function App() {
       else if (bmwPage === 'search') setCurrentPage('search');
       else if (bmwPage === 'adult' || bmwPage === 'apps') setCurrentPage('adult');
       else if (bmwPage === 'auth') setCurrentPage('auth');
-      else if (bmwPage === 'whatsappbot') setCurrentPage('whatsappbot');
+      else if (bmwPage === 'anime' || bmwPage === 'whatsappbot') setCurrentPage('anime');
       else if (bmwPage === 'adult') setCurrentPage('adult');
       else if (bmwPage === 'movie') {
         setSelectedMovieId(Number(params.get('id') || 550));
@@ -344,12 +347,7 @@ export default function App() {
           />
         )}
 
-        {currentPage === 'whatsappbot' && (
-          <WhatsAppBotView
-            currentUser={currentUser}
-            onNavigateToAuth={() => navigateTo('auth')}
-          />
-        )}
+        {currentPage === 'anime' && <AnimeView />}
 
         {currentPage === 'adult' && (
           <AdultView />

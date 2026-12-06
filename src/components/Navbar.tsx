@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Film, Search, Heart, Home, Menu, X, Trophy, User as UserIcon, MessageSquare, Download, Smartphone } from 'lucide-react';
+import { Film, Search, Heart, Home, Menu, X, Trophy, User as UserIcon, Sparkles, Download, Smartphone } from 'lucide-react';
 import { getFavorites } from '../services/storage';
 import { subscribeToAuth } from '../services/auth';
 import { User } from 'firebase/auth';
@@ -7,8 +7,8 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { NotificationCenter } from './NotificationCenter';
 
 interface NavbarProps {
-  activePage: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'movie' | 'auth' | 'admin' | 'whatsappbot' | 'adult';
-  onNavigate: (page: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'auth' | 'admin' | 'whatsappbot' | 'adult') => void;
+  activePage: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'movie' | 'auth' | 'admin' | 'anime' | 'adult';
+  onNavigate: (page: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'auth' | 'admin' | 'anime' | 'adult') => void;
   onOpenSearch?: () => void;
 }
 
@@ -43,7 +43,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
   }, []);
 
   interface NavLinkItem {
-    id: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'auth' | 'admin' | 'whatsappbot' | 'adult';
+    id: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'auth' | 'admin' | 'anime' | 'adult';
     label: string;
     icon: any;
     href: string;
@@ -57,8 +57,8 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
     { id: 'downloader', label: 'Downloader', icon: Download, href: 'downloader.html' },
     { id: 'movies', label: 'Movies', icon: Film, href: 'movies.html' },
     { id: 'tvshows', label: 'TV Shows', icon: Film, href: 'tvshows.html' },
+    { id: 'anime', label: 'Anime', icon: Sparkles, href: 'anime.html' },
     { id: 'adult', label: 'App Premium', icon: Smartphone, href: 'adult.html' },
-    { id: 'whatsappbot', label: 'WhatsApp Bot', icon: MessageSquare, href: 'whatsapp-bot.html' },
     { id: 'search', label: 'Search', icon: Search, href: 'search.html' },
     { id: 'favorites', label: 'My List', icon: Heart, count: favCount, href: '#favorites' },
     { id: 'auth', label: currentUser ? 'Account' : 'Sign In', icon: UserIcon, href: 'auth.html' },
