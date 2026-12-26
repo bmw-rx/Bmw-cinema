@@ -32,10 +32,10 @@ export const MovieRow: React.FC<MovieRowProps> = ({
   if (!movies || movies.length === 0) return null;
 
   return (
-    <section className="relative my-8 sm:my-10 group/row">
+    <section className="movie-rail relative my-8 sm:my-10 group/row">
       {/* Kichwa cha Sehemu (Section Header) */}
       <div className="flex items-center justify-between px-4 sm:px-6 lg:px-8 mb-4">
-        <h2 className="text-xl sm:text-2xl font-bold text-white tracking-tight flex items-center gap-2">
+        <h2 className="text-xl sm:text-2xl font-bold text-[#30251f] tracking-tight flex items-center gap-2">
           <span>{title}</span>
         </h2>
         {onViewAll && (
