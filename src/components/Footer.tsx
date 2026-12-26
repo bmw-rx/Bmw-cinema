@@ -70,10 +70,10 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
               My List
             </button>
             <button
-              onClick={() => onNavigate && onNavigate('anime' as any)}
-              className="text-gray-400 hover:text-[#ff6b35] transition-colors font-medium"
+              onClick={() => onNavigate && onNavigate('ai' as any)}
+              className="text-gray-400 hover:text-[#7c3aed] transition-colors font-medium"
             >
-              Anime
+              AI Studio
             </button>
             <button
               onClick={() => onNavigate && onNavigate('adult' as any)}

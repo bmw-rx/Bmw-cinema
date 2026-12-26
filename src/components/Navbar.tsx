@@ -7,8 +7,8 @@ import { PWAInstallButton } from './PWAInstallButton';
 import { NotificationCenter } from './NotificationCenter';
 
 interface NavbarProps {
-  activePage: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'movie' | 'auth' | 'admin' | 'anime' | 'adult';
-  onNavigate: (page: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'auth' | 'admin' | 'anime' | 'adult') => void;
+  activePage: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'movie' | 'auth' | 'admin' | 'ai' | 'adult';
+  onNavigate: (page: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'auth' | 'admin' | 'ai' | 'adult') => void;
   onOpenSearch?: () => void;
 }
 
@@ -43,7 +43,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
   }, []);
 
   interface NavLinkItem {
-    id: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'auth' | 'admin' | 'anime' | 'adult';
+    id: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'auth' | 'admin' | 'ai' | 'adult';
     label: string;
     icon: any;
     href: string;
@@ -57,7 +57,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
     { id: 'downloader', label: 'Downloader', icon: Download, href: 'downloader.html' },
     { id: 'movies', label: 'Movies', icon: Film, href: 'movies.html' },
     { id: 'tvshows', label: 'TV Shows', icon: Film, href: 'tvshows.html' },
-    { id: 'anime', label: 'Anime', icon: Sparkles, href: 'anime.html' },
+    { id: 'ai', label: 'AI Studio', icon: Sparkles, href: 'ai.html' },
     { id: 'adult', label: 'App Premium', icon: Smartphone, href: 'adult.html' },
     { id: 'search', label: 'Search', icon: Search, href: 'search.html' },
     { id: 'favorites', label: 'My List', icon: Heart, count: favCount, href: '#favorites' },

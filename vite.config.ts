@@ -3,14 +3,7 @@ import react from '@vitejs/plugin-react';
 import path from 'path';
 import { defineConfig } from 'vite';
 import { VitePWA } from 'vite-plugin-pwa';
-import {
-  searchAnimeCatalog,
-  getAnimeDetail,
-  watchAnimeEpisode,
-  getAnimeDownloadUrl,
-  pipeAnimeMedia,
-  pipeAnimeImage,
-} from './server/animeEngine';
+import { createAiMorphMiddleware } from './server/aiMorphEngine';
 
 export default defineConfig(() => {
   return {
@@ -440,167 +433,14 @@ export default defineConfig(() => {
                 res.end(JSON.stringify({ ok: false, error: 'Unable to reach sports data service' }));
               }
             });
-            // 6. Server-side Anime catalog, stream, and media proxy (keeps upstream private)
-            middlewares.use('/api/anime', async (req: any, res: any) => {
-              try {
-                const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-                const subPath = urlObj.pathname.replace(/^\/+/, '');
-
-                if (subPath === 'img') {
-                  const t = urlObj.searchParams.get('t') || '';
-                  await pipeAnimeImage(t, res);
-                  return;
-                }
-
-                if (subPath === 'media') {
-                  const slug = urlObj.searchParams.get('slug') || '';
-                  const ep = urlObj.searchParams.get('ep') || '';
-                  const sid = urlObj.searchParams.get('sid') || '';
-                  const asDownload = urlObj.searchParams.get('download') === '1';
-                  const fn = urlObj.searchParams.get('fn') || undefined;
-                  await pipeAnimeMedia(slug, ep, sid, req.headers || {}, res, asDownload, fn);
-                  return;
-                }
-
-                res.setHeader('Content-Type', 'application/json');
-                res.setHeader('Cache-Control', 'no-store');
-
-                if (subPath === 'catalog') {
-                  const data = await searchAnimeCatalog({
-                    q: urlObj.searchParams.get('q') || '',
-                    page: Number(urlObj.searchParams.get('page') || 1),
-                    genre: urlObj.searchParams.get('genre') || undefined,
-                    status: urlObj.searchParams.get('status') || undefined,
-                    format: urlObj.searchParams.get('format') || undefined,
-                    sort: urlObj.searchParams.get('sort') || undefined,
-                  });
-                  res.statusCode = 200;
-                  res.end(JSON.stringify(data));
-                  return;
-                }
-
-                if (subPath === 'detail') {
-                  const slug = urlObj.searchParams.get('slug') || '';
-                  const data = await getAnimeDetail(slug);
-                  res.statusCode = 200;
-                  res.end(JSON.stringify(data));
-                  return;
-                }
-
-                if (subPath === 'watch') {
-                  const slug = urlObj.searchParams.get('slug') || '';
-                  const ep = urlObj.searchParams.get('ep') || '1';
-                  const sid = urlObj.searchParams.get('sid') || undefined;
-                  const data = await watchAnimeEpisode(slug, ep, sid);
-                  res.statusCode = 200;
-                  res.end(JSON.stringify(data));
-                  return;
-                }
-
-                if (subPath === 'download') {
-                  const slug = urlObj.searchParams.get('slug') || '';
-                  const ep = urlObj.searchParams.get('ep') || '1';
-                  const sid = urlObj.searchParams.get('sid') || '';
-                  const title = urlObj.searchParams.get('title') || undefined;
-                  const data = await getAnimeDownloadUrl(slug, ep, sid, title);
-                  res.statusCode = 200;
-                  res.end(JSON.stringify(data));
-                  return;
-                }
-
-                res.statusCode = 404;
-                res.end(JSON.stringify({ error: 'Unknown anime route' }));
-              } catch (err: any) {
-                res.statusCode = 502;
-                if (!res.headersSent) {
-                  res.setHeader('Content-Type', 'application/json');
-                }
-                res.end(JSON.stringify({ error: 'Anime service temporarily unavailable' }));
-              }
-            });
+            // 6. Server-side AI Morph endpoints (keeps encryption & keys strictly server-side)
+            middlewares.use(createAiMorphMiddleware());
           };
 
           registerMiddlewares(server.middlewares);
         },
         configurePreviewServer(server) {
-          server.middlewares.use('/api/anime', async (req: any, res: any) => {
-            try {
-              const urlObj = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`);
-              const subPath = urlObj.pathname.replace(/^\/+/, '');
-              if (subPath === 'img') {
-                await pipeAnimeImage(urlObj.searchParams.get('t') || '', res);
-                return;
-              }
-              if (subPath === 'media') {
-                await pipeAnimeMedia(
-                  urlObj.searchParams.get('slug') || '',
-                  urlObj.searchParams.get('ep') || '',
-                  urlObj.searchParams.get('sid') || '',
-                  req.headers || {},
-                  res,
-                  urlObj.searchParams.get('download') === '1',
-                  urlObj.searchParams.get('fn') || undefined
-                );
-                return;
-              }
-              res.setHeader('Content-Type', 'application/json');
-              res.setHeader('Cache-Control', 'no-store');
-              if (subPath === 'catalog') {
-                res.statusCode = 200;
-                res.end(
-                  JSON.stringify(
-                    await searchAnimeCatalog({
-                      q: urlObj.searchParams.get('q') || '',
-                      page: Number(urlObj.searchParams.get('page') || 1),
-                      genre: urlObj.searchParams.get('genre') || undefined,
-                      status: urlObj.searchParams.get('status') || undefined,
-                      format: urlObj.searchParams.get('format') || undefined,
-                      sort: urlObj.searchParams.get('sort') || undefined,
-                    })
-                  )
-                );
-                return;
-              }
-              if (subPath === 'detail') {
-                res.statusCode = 200;
-                res.end(JSON.stringify(await getAnimeDetail(urlObj.searchParams.get('slug') || '')));
-                return;
-              }
-              if (subPath === 'watch') {
-                res.statusCode = 200;
-                res.end(
-                  JSON.stringify(
-                    await watchAnimeEpisode(
-                      urlObj.searchParams.get('slug') || '',
-                      urlObj.searchParams.get('ep') || '1',
-                      urlObj.searchParams.get('sid') || undefined
-                    )
-                  )
-                );
-                return;
-              }
-              if (subPath === 'download') {
-                res.statusCode = 200;
-                res.end(
-                  JSON.stringify(
-                    await getAnimeDownloadUrl(
-                      urlObj.searchParams.get('slug') || '',
-                      urlObj.searchParams.get('ep') || '1',
-                      urlObj.searchParams.get('sid') || '',
-                      urlObj.searchParams.get('title') || undefined
-                    )
-                  )
-                );
-                return;
-              }
-              res.statusCode = 404;
-              res.end(JSON.stringify({ error: 'Unknown anime route' }));
-            } catch {
-              res.statusCode = 502;
-              if (!res.headersSent) res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: 'Anime service temporarily unavailable' }));
-            }
-          });
+          server.middlewares.use(createAiMorphMiddleware());
           server.middlewares.use('/api/sports', async (req: any, res: any) => {
             try {
               const reqUrl = req.url || '/';
@@ -646,6 +486,7 @@ export default defineConfig(() => {
           channel: path.resolve(__dirname, 'channel.html'),
           auth: path.resolve(__dirname, 'auth.html'),
           admin: path.resolve(__dirname, 'admin.html'),
+          ai: path.resolve(__dirname, 'ai.html'),
           anime: path.resolve(__dirname, 'anime.html'),
           whatsappbot: path.resolve(__dirname, 'whatsapp-bot.html'),
           whatsappbotDirect: path.resolve(__dirname, 'whatsappbot.html'),
