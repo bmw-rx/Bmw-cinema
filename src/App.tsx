@@ -274,7 +274,7 @@ export default function App() {
   };
 
   return (
-    <div className="app-shell min-h-screen bg-[#fff7f0] text-[#30251f] flex flex-col font-sans selection:bg-[#ff6b35] selection:text-white">
+    <div className="app-shell min-h-screen bg-[#191817] text-[#eee9e2] flex flex-col font-sans selection:bg-[#ff6b35] selection:text-white">
       {/* Top Navigation Bar */}
       <Navbar
         activePage={currentPage}
