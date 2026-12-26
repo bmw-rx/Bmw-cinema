@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { Film, Search, Heart, Home, Menu, X, Trophy, User as UserIcon, Sparkles, Download, Smartphone } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import { Film, Search, Heart, Home, Menu, X, Trophy, User as UserIcon, Sparkles, Download, Smartphone, Clapperboard } from 'lucide-react';
 import { getFavorites } from '../services/storage';
 import { subscribeToAuth } from '../services/auth';
 import { User } from 'firebase/auth';
@@ -13,223 +13,98 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSearch }) => {
-  const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [favCount, setFavCount] = useState(0);
   const [currentUser, setCurrentUser] = useState<User | null>(null);
 
   useEffect(() => {
-    const unsubscribe = subscribeToAuth((user) => {
-      setCurrentUser(user);
-    });
+    const unsubscribe = subscribeToAuth(setCurrentUser);
     return () => unsubscribe();
   }, []);
 
   useEffect(() => {
-    const handleScroll = () => {
-      setScrolled(window.scrollY > 40);
-    };
-    window.addEventListener('scroll', handleScroll);
-    return () => window.removeEventListener('scroll', handleScroll);
-  }, []);
-
-  useEffect(() => {
-    const updateCount = () => {
-      setFavCount(getFavorites().length);
-    };
+    const updateCount = () => setFavCount(getFavorites().length);
     updateCount();
     window.addEventListener('bmw_favorites_updated', updateCount);
     return () => window.removeEventListener('bmw_favorites_updated', updateCount);
   }, []);
 
-  interface NavLinkItem {
-    id: 'home' | 'movies' | 'tvshows' | 'downloader' | 'football' | 'search' | 'favorites' | 'auth' | 'admin' | 'ai' | 'adult';
-    label: string;
-    icon: any;
-    href: string;
-    count?: number;
-    isLive?: boolean;
-  }
-
-  const navLinks: NavLinkItem[] = [
-    { id: 'home', label: 'Home', icon: Home, href: 'index.html' },
-    { id: 'football', label: 'Football', icon: Trophy, href: 'football.html' },
-    { id: 'downloader', label: 'Downloader', icon: Download, href: 'downloader.html' },
-    { id: 'movies', label: 'Movies', icon: Film, href: 'movies.html' },
-    { id: 'tvshows', label: 'TV Shows', icon: Film, href: 'tvshows.html' },
-    { id: 'ai', label: 'AI Studio', icon: Sparkles, href: 'ai.html' },
-    { id: 'adult', label: 'App Premium', icon: Smartphone, href: 'adult.html' },
-    { id: 'search', label: 'Search', icon: Search, href: 'search.html' },
-    { id: 'favorites', label: 'My List', icon: Heart, count: favCount, href: '#favorites' },
-    { id: 'auth', label: currentUser ? 'Account' : 'Sign In', icon: UserIcon, href: 'auth.html' },
+  const links = [
+    { id: 'home' as const, label: 'Home', icon: Home },
+    { id: 'movies' as const, label: 'Movies', icon: Film },
+    { id: 'tvshows' as const, label: 'TV Shows', icon: Clapperboard },
+    { id: 'football' as const, label: 'Football', icon: Trophy },
+    { id: 'downloader' as const, label: 'Downloader', icon: Download },
+    { id: 'ai' as const, label: 'AI Studio', icon: Sparkles },
+    { id: 'adult' as const, label: 'App Premium', icon: Smartphone },
+    { id: 'favorites' as const, label: 'My List', icon: Heart, count: favCount },
   ];
 
-  const handleLinkClick = (e: React.MouseEvent, id: any) => {
-    e.preventDefault();
-    onNavigate(id);
+  const go = (page: typeof links[number]['id'] | 'search' | 'auth') => {
+    onNavigate(page);
     setMobileMenuOpen(false);
   };
 
-  return (
-    <header
-      className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
-        scrolled
-          ? 'bg-[#fff7f0]/95 backdrop-blur-md border-b border-orange-100 py-3 shadow-xl'
-          : 'bg-gradient-to-b from-[#fff7f0]/95 via-[#fff7f0]/80 to-transparent py-4'
-      }`}
-    >
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex items-center justify-between gap-4 h-10">
-          {/* Zone 1: Brand Wordmark */}
-          <a
-            href="index.html"
-            onClick={(e) => handleLinkClick(e, 'home')}
-            className="flex items-center gap-2.5 group whitespace-nowrap shrink-0 text-decoration-none"
-          >
-            <img
-              src="/logo.png"
-              alt="BMW CINEMA Logo"
-              className="h-8 sm:h-9 w-auto object-contain group-hover:scale-105 transition-transform drop-shadow-[0_2px_8px_rgba(255,107,53,0.35)]"
-            />
-            <div className="flex items-baseline tracking-tighter">
-              <span className="text-xl sm:text-2xl font-black text-[#30251f]">BMW</span>
-              <span className="text-xl sm:text-2xl font-black text-[#ff6b35] ml-1">CINEMA</span>
-            </div>
-          </a>
-
-          {/* Zone 2: Navigation Links */}
-          <nav className="hidden md:flex items-center gap-4 lg:gap-5 text-sm font-medium overflow-x-auto scrollbar-none">
-            {navLinks.map((link) => {
-              const isActive = activePage === link.id;
-              return (
-                <a
-                  key={link.id}
-                  href={link.href}
-                  onClick={(e) => handleLinkClick(e, link.id)}
-                  className={`relative py-1 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
-                    isActive
-                      ? 'text-[#ff6b35] font-semibold'
-                      : 'text-[#75665d] hover:text-[#e95320]'
-                  }`}
-                >
-                  <span>{link.label}</span>
-                  {link.isLive && (
-                    <span className="px-1.5 py-0.2 text-[9px] font-black uppercase tracking-wider bg-red-600/30 text-red-400 border border-red-500/40 rounded-full flex items-center gap-0.5">
-                      <span className="w-1 h-1 rounded-full bg-red-500 animate-pulse" />
-                      Live
-                    </span>
-                  )}
-                  {link.count !== undefined && link.count > 0 && (
-                    <span className="px-1.5 py-0.2 text-[10px] font-bold bg-[#ff6b35] text-white rounded-full">
-                      {link.count}
-                    </span>
-                  )}
-                  {isActive && (
-                    <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-[#ff6b35] rounded-full animate-fadeIn" />
-                  )}
-                </a>
-              );
-            })}
-          </nav>
-
-          {/* Zone 3: Primary Actions (Install App, Notifications, Search, Account, Mobile Menu) */}
-          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* PWA Install Button */}
-            <PWAInstallButton />
-
-            {/* Notification Center with live unread badge */}
-            <NotificationCenter onNavigate={(page) => onNavigate(page as any)} />
-
-            {/* Search Trigger */}
-            <button
-              onClick={() => {
-                if (onOpenSearch) onOpenSearch();
-                else onNavigate('search');
-              }}
-              className="p-2 text-[#75665d] hover:text-[#e95320] hover:bg-orange-50 rounded-lg transition-colors cursor-pointer"
-              aria-label="Search Movies"
-              title="Search"
-            >
-              <Search className="w-5 h-5" />
-            </button>
-
-            {/* Account Trigger */}
-            <button
-              onClick={() => onNavigate('auth')}
-              className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                currentUser
-                  ? 'bg-[#1e1e1e] hover:bg-[#282828] text-[#30251f] border border-[#333]'
-                  : 'bg-[#ff6b35] hover:bg-[#ff8354] text-white shadow-[0_2px_10px_rgba(255,107,53,0.3)]'
-              }`}
-              title={currentUser ? (currentUser.email || 'Account') : 'Sign In or Register'}
-            >
-              {currentUser?.photoURL ? (
-                <img
-                  src={currentUser.photoURL}
-                  alt="Avatar"
-                  className="w-4 h-4 rounded-full object-cover"
-                />
-              ) : (
-                <UserIcon className="w-3.5 h-3.5" />
-              )}
-              <span className="hidden sm:inline">
-                {currentUser ? (currentUser.displayName || 'Account') : 'Sign In'}
-              </span>
-            </button>
-
-            {/* Mobile Menu Button */}
-            <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 text-[#75665d] hover:text-[#e95320] hover:bg-orange-50 rounded-lg transition-colors cursor-pointer"
-              aria-label="Toggle menu"
-            >
-              {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
-            </button>
-          </div>
-        </div>
+  const sidebar = (mobile = false) => (
+    <div className="flex h-full flex-col px-3 py-4">
+      <div className="flex items-center justify-between px-2 pb-7">
+        <button onClick={() => go('home')} className="flex items-center gap-3 text-left">
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#e86b3b] text-lg font-black text-white shadow-lg shadow-orange-950/30">B</span>
+          <span className="leading-tight">
+            <span className="block text-[15px] font-semibold tracking-tight text-[#f3f0eb]">BMW CINEMA</span>
+            <span className="mt-0.5 block text-[10px] uppercase tracking-[.18em] text-[#77736f]">Your movie space</span>
+          </span>
+        </button>
+        {mobile && <button onClick={() => setMobileMenuOpen(false)} className="rounded-lg p-2 text-[#aaa39b] hover:bg-[#292827]" aria-label="Close menu"><X size={19}/></button>}
       </div>
 
-      {/* Mobile Menu Dropdown */}
-      {mobileMenuOpen && (
-        <div className="md:hidden bg-[#fffaf5] border-b border-orange-100 px-4 py-4 space-y-2 animate-fadeIn">
-          {/* Mobile Install App Button */}
-          <div className="pb-2 border-b border-zinc-800">
-            <PWAInstallButton variant="banner" />
-          </div>
+      <button onClick={() => go('search')} className="mb-6 flex w-full items-center gap-3 rounded-xl border border-[#393735] bg-[#242321] px-3 py-2.5 text-sm text-[#b9b3ac] transition hover:border-[#55514d] hover:bg-[#2b2927]">
+        <Search size={16}/><span className="flex-1 text-left">Search movies</span><span className="text-[10px] text-[#77716b]">⌘ K</span>
+      </button>
 
-          {navLinks.map((link) => {
-            const Icon = link.icon;
-            const isActive = activePage === link.id;
-            return (
-              <a
-                key={link.id}
-                href={link.href}
-                onClick={(e) => handleLinkClick(e, link.id)}
-                className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
-                  isActive
-                    ? 'bg-orange-50 text-[#ff6b35] font-semibold'
-                    : 'text-[#75665d] hover:bg-orange-50 hover:text-[#e95320]'
-                }`}
-              >
-                <div className="flex items-center gap-3">
-                  <Icon className="w-4 h-4" />
-                  <span>{link.label}</span>
-                  {link.isLive && (
-                    <span className="px-1.5 py-0.2 text-[9px] font-black uppercase bg-red-600/30 text-red-400 rounded-full">
-                      Live
-                    </span>
-                  )}
-                </div>
-                {link.count !== undefined && link.count > 0 && (
-                  <span className="px-2 py-0.5 text-xs font-bold bg-[#ff6b35] text-white rounded-full">
-                    {link.count}
-                  </span>
-                )}
-              </a>
-            );
-          })}
+      <p className="mb-2 px-3 text-[10px] font-semibold uppercase tracking-[.18em] text-[#716c66]">Discover</p>
+      <nav className="space-y-1">
+        {links.map(({id,label,icon:Icon,count}) => {
+          const active = activePage === id || (id === 'home' && activePage === 'movie');
+          return <button key={id} onClick={() => go(id)} className={`group flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[13px] transition-all duration-200 ${active ? 'bg-[#34312e] text-[#f5eee7] shadow-inner' : 'text-[#aaa39b] hover:bg-[#242321] hover:text-white'}`}>
+            <Icon size={17} className={active ? 'text-[#f18a5e]' : 'text-[#817b74]'}/>
+            <span className="flex-1 text-left">{label}</span>
+            {count ? <span className="rounded-md bg-[#3b3733] px-1.5 py-0.5 text-[10px] text-[#d5cec5]">{count}</span> : null}
+            {active && <span className="h-1.5 w-1.5 rounded-full bg-[#ed8050]"/>}
+          </button>;
+        })}
+      </nav>
+
+      <div className="mt-auto space-y-3 pt-6">
+        <div className="rounded-xl border border-[#34312e] bg-[#242321] p-3">
+          <div className="mb-2 flex items-center gap-2 text-xs font-medium text-[#ddd6ce]"><span className="h-2 w-2 rounded-full bg-emerald-500 shadow-[0_0_8px_#10b981]"/> Cinema is ready</div>
+          <p className="text-[11px] leading-relaxed text-[#817b74]">Discover movies, series and live entertainment.</p>
         </div>
-      )}
-    </header>
+        <div className="flex items-center gap-2">
+          <div className="flex h-8 w-8 items-center justify-center rounded-full bg-[#3a3632] text-[#e9a17f]"><UserIcon size={15}/></div>
+          <button onClick={() => go('auth')} className="min-w-0 flex-1 text-left">
+            <span className="block truncate text-xs font-medium text-[#e8e2da]">{currentUser?.displayName || (currentUser ? 'Your account' : 'Sign in')}</span>
+            <span className="block text-[10px] text-[#817b74]">{currentUser?.email || 'Account & preferences'}</span>
+          </button>
+          <NotificationCenter onNavigate={(page) => go(page as any)}/>
+        </div>
+        <div className="px-1"><PWAInstallButton variant="banner"/></div>
+      </div>
+    </div>
   );
+
+  return <>
+    <aside className="fixed inset-y-0 left-0 z-40 hidden w-[252px] border-r border-[#302e2b] bg-[#1d1c1a] md:block">
+      {sidebar(false)}
+    </aside>
+    <header className="fixed inset-x-0 top-0 z-50 flex h-[58px] items-center justify-between border-b border-[#302e2b] bg-[#1d1c1a]/95 px-4 backdrop-blur-xl md:hidden">
+      <button onClick={() => setMobileMenuOpen(true)} className="rounded-lg p-2 text-[#c7c0b8] hover:bg-[#2b2927]" aria-label="Open menu"><Menu size={21}/></button>
+      <button onClick={() => go('home')} className="flex items-center gap-2 text-sm font-semibold text-[#f3f0eb]"><span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[#e86b3b] font-black text-white">B</span>BMW CINEMA</button>
+      <button onClick={() => onOpenSearch ? onOpenSearch() : go('search')} className="rounded-lg p-2 text-[#c7c0b8]" aria-label="Search"><Search size={19}/></button>
+    </header>
+    {mobileMenuOpen && <div className="fixed inset-0 z-[60] md:hidden">
+      <button className="absolute inset-0 bg-black/65" onClick={() => setMobileMenuOpen(false)} aria-label="Close navigation"/>
+      <aside className="relative h-full w-[min(84vw,300px)] border-r border-[#34312e] bg-[#1d1c1a] shadow-2xl animate-fadeIn">{sidebar(true)}</aside>
+    </div>}
+  </>;
 };
