@@ -54,10 +54,10 @@ export const MovieCard: React.FC<MovieCardProps> = ({
   return (
     <div
       onClick={() => onSelect(movie)}
-      className="group relative bg-[#1a1a1a] rounded-xl overflow-hidden cursor-pointer transition-all duration-300 ease-out hover:scale-105 hover:z-30 hover:shadow-[0_12px_30px_rgba(0,0,0,0.8),0_0_20px_rgba(255,107,53,0.25)] flex flex-col"
+      className="movie-card group relative bg-white border border-orange-100/80 rounded-2xl overflow-hidden cursor-pointer transition-all duration-300 ease-out hover:-translate-y-1 hover:z-30 hover:shadow-[0_18px_36px_rgba(112,61,31,0.16)] flex flex-col"
     >
       {/* Container ya Picha yenye uwiano wa 2:3 (Portrait) */}
-      <div className="relative aspect-[2/3] w-full bg-[#141414] overflow-hidden">
+      <div className="relative aspect-[2/3] w-full bg-orange-50 overflow-hidden">
         {/* Placeholder skeleton wakati picha inapakia */}
         {!imageLoaded && !imageError && (
           <div className="absolute inset-0 bg-neutral-800 animate-pulse flex items-center justify-center">
@@ -123,10 +123,10 @@ export const MovieCard: React.FC<MovieCardProps> = ({
       </div>
 
       {/* Chini ya picha: Jina la filamu (font-weight 600), mwaka, na rating (⭐) */}
-      <div className="p-3 flex flex-col flex-grow justify-between bg-[#1a1a1a]">
+      <div className="p-3.5 flex flex-col flex-grow justify-between bg-white">
         <h3
           title={movie.title}
-          className="text-white text-sm font-semibold tracking-normal line-clamp-1 group-hover:text-[#ff6b35] transition-colors"
+          className="text-[#30251f] text-sm font-semibold tracking-normal line-clamp-1 group-hover:text-[#e95320] transition-colors"
         >
           {movie.title}
         </h3>
@@ -135,7 +135,7 @@ export const MovieCard: React.FC<MovieCardProps> = ({
           <span className="font-normal">{releaseYear}</span>
           <div className="flex items-center gap-1 text-[#ff6b35] font-medium">
             <Star className="w-3.5 h-3.5 fill-current text-[#ff6b35]" />
-            <span className="text-white text-xs">{rating}</span>
+            <span className="text-[#30251f] text-xs">{rating}</span>
           </div>
         </div>
       </div>
