@@ -60,12 +60,19 @@ export interface VideoQueryResult {
 export const RETAKE_EXPRESSIONS = ['Calm', 'Smile', 'Surprise', 'Sad', 'Funny'] as const;
 
 async function handleJsonResponse<T>(res: Response): Promise<T> {
+  const contentType = (res.headers.get('content-type') || '').toLowerCase();
   const text = await res.text();
+  const trimmed = text.trim();
+  if (contentType.includes('text/html') || trimmed.startsWith('<!doctype') || trimmed.startsWith('<html') || trimmed.startsWith('<')) {
+    throw new Error(
+      'Seva ya AI haijapatikana kwenye link hii. Tafadhali fungua programu kupitia seva yenye backend kisha jaribu tena.'
+    );
+  }
   let data: any;
   try {
     data = JSON.parse(text);
   } catch {
-    throw new Error(`Majibu ya seva hayako sahihi (${res.status}).`);
+    throw new Error(`Majibu ya seva hayako sahihi (${res.status}). Tafadhali jaribu tena.`);
   }
   if (!res.ok || data?.status === false) {
     throw new Error(data?.error || `Ombi limeshindwa (${res.status}).`);
