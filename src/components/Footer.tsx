@@ -6,7 +6,7 @@ interface FooterProps {
 
 export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
   return (
-    <footer className="bg-[#0a0a0a] border-t border-[#1f1f1f] text-gray-400 text-xs py-12 px-4 sm:px-6 lg:px-8 mt-20">
+    <footer className="bg-[#fffaf6] border-t border-orange-100 text-[#76665d] text-xs py-12 px-4 sm:px-6 lg:px-8 mt-20">
       <div className="max-w-7xl mx-auto space-y-8">
         <div className="flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
           {/* Brand */}
@@ -17,7 +17,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
                 alt="BMW CINEMA Logo"
                 className="h-8 w-auto object-contain drop-shadow-[0_2px_8px_rgba(255,107,53,0.3)]"
               />
-              <span className="text-lg font-black text-white tracking-tight">BMW</span>
+              <span className="text-lg font-black text-[#30251f] tracking-tight">BMW</span>
               <span className="text-lg font-black text-[#ff6b35]">CINEMA</span>
             </div>
             <p className="text-gray-500 max-w-sm text-xs leading-relaxed">
@@ -91,7 +91,7 @@ export const Footer: React.FC<FooterProps> = ({ onNavigate }) => {
         </div>
 
         {/* Legal & Attribution */}
-        <div className="pt-6 border-t border-[#1a1a1a] flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-gray-500">
+        <div className="pt-6 border-t border-orange-100 flex flex-col sm:flex-row items-center justify-between gap-4 text-[11px] text-[#95847a]">
           <div>
             <span>&copy; {new Date().getFullYear()} BMW CINEMA. All rights reserved.</span>
           </div>
