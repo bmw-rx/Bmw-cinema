@@ -543,7 +543,9 @@ export const AIMorphView: React.FC = () => {
         if (st === 'fail' || st === 'generatefailed' || st === 'failed') {
           stopPolling();
           setVideoStatus('failed');
-          setErrorMsg('Utengenezaji wa video umeshindwa kwenye seva. Tafadhali jaribu tena.');
+          setErrorMsg(
+            state.error || 'Utengenezaji wa video umeshindwa kwenye seva. Tafadhali jaribu tena.'
+          );
           setVideoStatusText('Imeshindwa.');
           return;
         }

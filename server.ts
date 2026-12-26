@@ -14,6 +14,27 @@ async function startServer() {
   const app = express();
   app.disable('x-powered-by');
 
+  // 0. CORS & health check (supports single-service and separate frontend/backend on Render)
+  app.use('/api', (req, res, next) => {
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Accept, Authorization');
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
+
+  app.get('/api/health', (_req, res) => {
+    res.status(200).json({
+      status: true,
+      ok: true,
+      uptime: Math.round(process.uptime()),
+      timestamp: new Date().toISOString(),
+    });
+  });
+
   // 1. Social media downloader lookup proxy
   app.use('/api/downloader', async (req, res) => {
     try {
