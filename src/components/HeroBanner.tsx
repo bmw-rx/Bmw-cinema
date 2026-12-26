@@ -65,14 +65,14 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
   };
 
   return (
-    <div className="relative w-full h-[80vh] min-h-[550px] max-h-[820px] overflow-hidden select-none bg-[#0d0d0d]">
+    <div className="hero-banner relative w-full h-[76vh] min-h-[500px] max-h-[820px] overflow-hidden select-none bg-[#24150f]">
       {/* Background Image and Overlays */}
       <div className="absolute inset-0">
         <img
           src={backdropUrl}
           alt={currentMovie.title}
           referrerPolicy="no-referrer"
-          className="w-full h-full object-cover object-center transition-all duration-700 ease-out transform scale-100"
+          className="hero-backdrop w-full h-full object-cover object-center transition-all duration-1000 ease-out transform scale-100"
         />
         <div className="absolute inset-0 bg-gradient-to-r from-[#0d0d0d] via-[#0d0d0d]/70 to-transparent" />
         <div className="absolute inset-0 bg-gradient-to-t from-[#0d0d0d] via-[#0d0d0d]/30 to-black/40" />
@@ -81,7 +81,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
 
       {/* Hero Content Container */}
       <div className="relative h-full max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col justify-end pb-16 sm:pb-20 z-10">
-        <div className="max-w-2xl space-y-4">
+        <div className="hero-copy max-w-2xl space-y-4">
           {/* Tag & Metadata */}
           <div className="flex items-center gap-3 text-xs sm:text-sm font-medium text-gray-300">
             <span className="px-2 py-0.5 font-bold tracking-wider uppercase bg-[#ff6b35] text-black rounded text-[11px]">
@@ -100,7 +100,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
           </div>
 
           {/* Title */}
-          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-tight line-clamp-2 drop-shadow-lg">
+          <h1 className="text-3xl sm:text-5xl lg:text-6xl font-black text-white tracking-tight leading-tight line-clamp-2 drop-shadow-lg hero-title">
             {currentMovie.title}
           </h1>
 
