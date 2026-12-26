@@ -74,8 +74,8 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
     <header
       className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
         scrolled
-          ? 'bg-[#0d0d0d]/95 backdrop-blur-md border-b border-[#262626] py-3 shadow-xl'
-          : 'bg-gradient-to-b from-[#0d0d0d]/90 via-[#0d0d0d]/50 to-transparent py-4'
+          ? 'bg-[#fff7f0]/95 backdrop-blur-md border-b border-orange-100 py-3 shadow-xl'
+          : 'bg-gradient-to-b from-[#fff7f0]/95 via-[#fff7f0]/80 to-transparent py-4'
       }`}
     >
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
@@ -92,7 +92,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
               className="h-8 sm:h-9 w-auto object-contain group-hover:scale-105 transition-transform drop-shadow-[0_2px_8px_rgba(255,107,53,0.35)]"
             />
             <div className="flex items-baseline tracking-tighter">
-              <span className="text-xl sm:text-2xl font-black text-white">BMW</span>
+              <span className="text-xl sm:text-2xl font-black text-[#30251f]">BMW</span>
               <span className="text-xl sm:text-2xl font-black text-[#ff6b35] ml-1">CINEMA</span>
             </div>
           </a>
@@ -109,7 +109,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
                   className={`relative py-1 transition-colors whitespace-nowrap shrink-0 flex items-center gap-1.5 ${
                     isActive
                       ? 'text-[#ff6b35] font-semibold'
-                      : 'text-gray-300 hover:text-white'
+                      : 'text-[#75665d] hover:text-[#e95320]'
                   }`}
                 >
                   <span>{link.label}</span>
@@ -120,7 +120,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
                     </span>
                   )}
                   {link.count !== undefined && link.count > 0 && (
-                    <span className="px-1.5 py-0.2 text-[10px] font-bold bg-[#ff6b35] text-black rounded-full">
+                    <span className="px-1.5 py-0.2 text-[10px] font-bold bg-[#ff6b35] text-white rounded-full">
                       {link.count}
                     </span>
                   )}
@@ -146,7 +146,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
                 if (onOpenSearch) onOpenSearch();
                 else onNavigate('search');
               }}
-              className="p-2 text-gray-300 hover:text-white hover:bg-[#1a1a1a] rounded-lg transition-colors cursor-pointer"
+              className="p-2 text-[#75665d] hover:text-[#e95320] hover:bg-orange-50 rounded-lg transition-colors cursor-pointer"
               aria-label="Search Movies"
               title="Search"
             >
@@ -158,8 +158,8 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
               onClick={() => onNavigate('auth')}
               className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
                 currentUser
-                  ? 'bg-[#1e1e1e] hover:bg-[#282828] text-white border border-[#333]'
-                  : 'bg-[#ff6b35] hover:bg-[#ff8354] text-black shadow-[0_2px_10px_rgba(255,107,53,0.3)]'
+                  ? 'bg-[#1e1e1e] hover:bg-[#282828] text-[#30251f] border border-[#333]'
+                  : 'bg-[#ff6b35] hover:bg-[#ff8354] text-white shadow-[0_2px_10px_rgba(255,107,53,0.3)]'
               }`}
               title={currentUser ? (currentUser.email || 'Account') : 'Sign In or Register'}
             >
@@ -180,7 +180,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
             {/* Mobile Menu Button */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 text-gray-300 hover:text-white hover:bg-[#1a1a1a] rounded-lg transition-colors cursor-pointer"
+              className="md:hidden p-2 text-[#75665d] hover:text-[#e95320] hover:bg-orange-50 rounded-lg transition-colors cursor-pointer"
               aria-label="Toggle menu"
             >
               {mobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
@@ -191,7 +191,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
 
       {/* Mobile Menu Dropdown */}
       {mobileMenuOpen && (
-        <div className="md:hidden bg-[#141414] border-b border-[#262626] px-4 py-4 space-y-2 animate-fadeIn">
+        <div className="md:hidden bg-[#fffaf5] border-b border-orange-100 px-4 py-4 space-y-2 animate-fadeIn">
           {/* Mobile Install App Button */}
           <div className="pb-2 border-b border-zinc-800">
             <PWAInstallButton variant="banner" />
@@ -207,8 +207,8 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
                 onClick={(e) => handleLinkClick(e, link.id)}
                 className={`flex items-center justify-between px-3 py-2.5 rounded-lg text-sm font-medium transition-colors ${
                   isActive
-                    ? 'bg-[#1a1a1a] text-[#ff6b35] font-semibold'
-                    : 'text-gray-300 hover:bg-[#1a1a1a] hover:text-white'
+                    ? 'bg-orange-50 text-[#ff6b35] font-semibold'
+                    : 'text-[#75665d] hover:bg-orange-50 hover:text-[#e95320]'
                 }`}
               >
                 <div className="flex items-center gap-3">
@@ -221,7 +221,7 @@ export const Navbar: React.FC<NavbarProps> = ({ activePage, onNavigate, onOpenSe
                   )}
                 </div>
                 {link.count !== undefined && link.count > 0 && (
-                  <span className="px-2 py-0.5 text-xs font-bold bg-[#ff6b35] text-black rounded-full">
+                  <span className="px-2 py-0.5 text-xs font-bold bg-[#ff6b35] text-white rounded-full">
                     {link.count}
                   </span>
                 )}
