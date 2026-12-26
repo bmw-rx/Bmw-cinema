@@ -33,9 +33,6 @@
 .app-shell [class*="border-[#262626]"],
 .app-shell [class*="border-[#333]"],
 .app-shell [class*="border-zinc-800"] { border-color: #f0dfd2 !important; }
-.app-shell [class*="text-white"],
-.app-shell [class*="text-gray-100"],
-.app-shell [class*="text-gray-200"] { color: #30251f !important; }
 .app-shell [class*="text-gray-300"],
 .app-shell [class*="text-gray-400"],
 .app-shell [class*="text-zinc-400"] { color: #89796f !important; }
