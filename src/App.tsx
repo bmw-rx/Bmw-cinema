@@ -274,7 +274,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[#0d0d0d] text-white flex flex-col font-sans selection:bg-[#ff6b35] selection:text-black">
+    <div className="app-shell min-h-screen bg-[#fff7f0] text-[#30251f] flex flex-col font-sans selection:bg-[#ff6b35] selection:text-white">
       {/* Top Navigation Bar */}
       <Navbar
         activePage={currentPage}
@@ -283,7 +283,7 @@ export default function App() {
       />
 
       {/* Main View Container */}
-      <main className="flex-grow pt-16">
+      <main className="flex-grow pt-20 pb-20 md:pb-0">
         {currentPage === 'home' && (
           <HomeView
             onSelectMovie={handleSelectMovie}
