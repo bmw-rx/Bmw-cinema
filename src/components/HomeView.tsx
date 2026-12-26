@@ -108,7 +108,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-[#0d0d0d] flex flex-col items-center justify-center text-white px-4 text-center">
+      <div className="min-h-screen bg-[#fff7f0] flex flex-col items-center justify-center text-[#30251f] px-4 text-center">
         <img
           src="/logo.png"
           alt="BMW CINEMA"
@@ -122,8 +122,8 @@ export const HomeView: React.FC<HomeViewProps> = ({
 
   if (error) {
     return (
-      <div className="min-h-screen bg-[#0d0d0d] flex items-center justify-center p-4">
-        <div className="bg-[#141414] p-8 rounded-2xl border border-[#262626] max-w-md text-center text-white">
+      <div className="min-h-screen bg-[#fff7f0] flex items-center justify-center p-4">
+        <div className="bg-white p-8 rounded-[28px] border border-orange-100 shadow-xl max-w-md text-[#30251f] text-center">
           <AlertCircle className="w-12 h-12 text-[#ff6b35] mx-auto mb-4" />
           <h2 className="text-xl font-bold mb-2">Connection Error</h2>
           <p className="text-gray-400 text-sm mb-6">{error}</p>
@@ -141,7 +141,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
   const selectedGenreName = genres.find((g) => g.id === selectedGenreId)?.name || 'Featured';
 
   return (
-    <div className="min-h-screen bg-[#0d0d0d] text-white">
+    <div className="min-h-screen bg-[#fff7f0] text-[#30251f]">
       {/* 1. Hero Section */}
       <HeroBanner
         featuredMovies={trendingMovies}
@@ -182,14 +182,14 @@ export const HomeView: React.FC<HomeViewProps> = ({
         />
 
         {/* 5. Genres Section */}
-        <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-6">
+        <section className="content-section max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-10 pb-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
             <div>
               <div className="flex items-center gap-2 text-[#ff6b35] text-xs font-bold uppercase tracking-wider mb-1">
                 <Layers className="w-4 h-4" />
                 <span>EXPLORE BY GENRE</span>
               </div>
-              <h2 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
+              <h2 className="text-2xl sm:text-3xl font-black text-[#30251f] tracking-tight">
                 Curated Genres
               </h2>
             </div>
@@ -213,7 +213,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
                   className={`px-4 py-2 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-all ${
                     isSelected
                       ? 'bg-[#ff6b35] text-black font-bold shadow-[0_2px_12px_rgba(255,107,53,0.4)]'
-                      : 'bg-[#1a1a1a] text-gray-300 hover:text-white hover:bg-[#262626] border border-[#262626]'
+                      : 'bg-white text-[#66564c] hover:text-[#e95320] hover:bg-orange-50 border border-orange-100 shadow-sm'
                   }`}
                 >
                   {genre.name}
