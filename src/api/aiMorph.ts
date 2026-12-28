@@ -73,13 +73,20 @@ function resolveMediaUrl(raw?: string): string {
   return raw;
 }
 
-async function safeFetch(pathname: string, init?: RequestInit): Promise<Response> {
+async function safeFetch(
+  pathname: string,
+  init?: RequestInit,
+  errorLabel?: string
+): Promise<Response> {
   const url = apiUrl(pathname);
+  const label = errorLabel || pathname.split('?')[0];
   try {
     return await fetch(url, init);
   } catch (err: any) {
     const detail = err?.message || 'Haiwezi kuwasiliana na seva.';
-    throw new Error(`Network Error (${pathname}): ${detail}`);
+    throw new Error(
+      `Network Error (${label}): ${detail}. Hakikisha seva ipo Live au mtandao upo sawa kisha jaribu tena.`
+    );
   }
 }
 
@@ -233,4 +240,25 @@ export async function queryVideoTask(taskId: string): Promise<VideoQueryResult> 
     ...(data.download_url ? { download_url: resolveMediaUrl(data.download_url) } : {}),
     ...(data.result_url ? { result_url: resolveMediaUrl(data.result_url) } : {}),
   };
+}
+
+export interface HumanizeResult {
+  status: boolean;
+  query: string;
+  data: Record<string, any> | string;
+  error?: string;
+}
+
+export async function submitHumanizeCheck(text: string): Promise<HumanizeResult> {
+  const endpoint = '/api/humanize';
+  const res = await safeFetch(
+    endpoint,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ q: text.trim() }),
+    },
+    endpoint
+  );
+  return handleJsonResponse<HumanizeResult>(res, endpoint);
 }

@@ -9,6 +9,7 @@ import {
   limit,
   updateDoc,
   onSnapshot,
+  where,
 } from 'firebase/firestore';
 import { db } from './firebase';
 import { UserProfileData } from './auth';
@@ -224,7 +225,7 @@ export function subscribeToLiveNotifications(
   onNewNotification: (notif: AppNotification) => void
 ): () => void {
   const notifsCol = collection(db, 'notifications');
-  const q = query(notifsCol, orderBy('createdAt', 'desc'), limit(15));
+  const q = query(notifsCol, where('target', '==', 'all'), limit(30));
 
   let isFirstLoad = true;
   const knownIds = new Set<string>();
@@ -367,10 +368,12 @@ export async function getAllRegisteredUsers(): Promise<UserProfileData[]> {
 /**
  * Fetch notifications from Firestore
  */
-export async function fetchNotifications(max = 30): Promise<AppNotification[]> {
+export async function fetchNotifications(max = 30, isAdminView = false): Promise<AppNotification[]> {
   try {
     const notifsCol = collection(db, 'notifications');
-    const q = query(notifsCol, orderBy('createdAt', 'desc'), limit(max));
+    const q = isAdminView
+      ? query(notifsCol, orderBy('createdAt', 'desc'), limit(max))
+      : query(notifsCol, where('target', '==', 'all'), limit(max));
     const snapshot = await getDocs(q);
 
     const list: AppNotification[] = [];
@@ -389,6 +392,7 @@ export async function fetchNotifications(max = 30): Promise<AppNotification[]> {
         readBy: data.readBy || [],
       });
     });
+    list.sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
     return list;
   } catch (err) {
     console.error('Error fetching notifications:', err);

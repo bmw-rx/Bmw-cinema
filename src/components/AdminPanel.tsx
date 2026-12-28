@@ -41,8 +41,15 @@ import {
   Tv,
   VolumeX,
   ArrowDownToLine,
+  ShoppingBag,
+  Package,
+  Phone,
+  LogIn,
+  MessageCircle,
+  CheckCircle,
 } from 'lucide-react';
-import { UserProfileData } from '../services/auth';
+import { User } from 'firebase/auth';
+import { UserProfileData, subscribeToAuth, loginWithGoogle, logOut } from '../services/auth';
 import {
   AppNotification,
   getAllRegisteredUsers,
@@ -71,6 +78,22 @@ import {
   addPremiumApp,
   deletePremiumApp,
 } from '../services/premiumAppService';
+import {
+  StoreItem,
+  StoreOrder,
+  StoreOrderStatus,
+  STORE_ORDER_STATUSES,
+  STORE_ORDER_STATUS_LABELS,
+  getStoreItems,
+  addStoreItem,
+  updateStoreItem,
+  deleteStoreItem,
+  subscribeToStoreOrders,
+  updateStoreOrderStatus,
+  deleteStoreOrder,
+  getVideoEmbedInfo,
+  buildWhatsAppLink,
+} from '../services/storeService';
 
 interface AdminPanelProps {
   onBackToHome: () => void;
@@ -84,7 +107,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
   });
   const [passcode, setPasscode] = useState('');
   const [authError, setAuthError] = useState('');
-  const [activeTab, setActiveTab] = useState<'users' | 'push' | 'logs' | 'endpoint' | 'apps'>('users');
+  const [activeTab, setActiveTab] = useState<'users' | 'push' | 'logs' | 'endpoint' | 'apps' | 'store'>('users');
+
+  // Firebase Auth state for Firestore Admin Security Rules
+  const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
+  const [adminAuthBusy, setAdminAuthBusy] = useState(false);
+  const [adminAuthNotice, setAdminAuthNotice] = useState<string | null>(null);
+  const isFirebaseAdmin = Boolean(
+    firebaseUser &&
+      firebaseUser.email?.toLowerCase() === 'sangabmw@gmail.com' &&
+      firebaseUser.emailVerified
+  );
+
+  // Store & Orders state
+  const [storeSubTab, setStoreSubTab] = useState<'items' | 'orders'>('items');
+  const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
+  const [loadingStoreItems, setLoadingStoreItems] = useState(false);
+  const [storeOrders, setStoreOrders] = useState<StoreOrder[]>([]);
+  const [loadingStoreOrders, setLoadingStoreOrders] = useState(false);
+  const [storeOrdersError, setStoreOrdersError] = useState<string | null>(null);
+  const [storeActionNotice, setStoreActionNotice] = useState<{ success?: boolean; message: string } | null>(null);
+  const [newStoreTitle, setNewStoreTitle] = useState('');
+  const [newStoreImageUrl, setNewStoreImageUrl] = useState('');
+  const [newStoreVideoUrl, setNewStoreVideoUrl] = useState('');
+  const [newStorePrice, setNewStorePrice] = useState('');
+  const [newStoreCategory, setNewStoreCategory] = useState('General');
+  const [newStoreDesc, setNewStoreDesc] = useState('');
+  const [newStoreInStock, setNewStoreInStock] = useState(true);
+  const [addingStoreItem, setAddingStoreItem] = useState(false);
+  const [previewStoreVideo, setPreviewStoreVideo] = useState<StoreItem | null>(null);
+  const [copiedPhoneOrderId, setCopiedPhoneOrderId] = useState<string | null>(null);
 
   // Premium Apps state
   const [premiumApps, setPremiumApps] = useState<PremiumAppItem[]>([]);
@@ -181,7 +233,40 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
     setIsAuthenticated(false);
   };
 
-  // Load registered users, notification history, custom adult videos, adult endpoint, and premium apps once unlocked
+  // Subscribe to Firebase Auth state for secure Firestore admin operations
+  useEffect(() => {
+    const unsub = subscribeToAuth((user) => {
+      setFirebaseUser(user);
+    });
+    return () => unsub();
+  }, []);
+
+  // Real-time orders listener (only when authenticated as verified Firebase Admin)
+  useEffect(() => {
+    if (!isAuthenticated || !isFirebaseAdmin) {
+      setStoreOrders([]);
+      setLoadingStoreOrders(false);
+      return;
+    }
+
+    setLoadingStoreOrders(true);
+    setStoreOrdersError(null);
+    const unsub = subscribeToStoreOrders(
+      (orders) => {
+        setStoreOrders(orders);
+        setLoadingStoreOrders(false);
+        setStoreOrdersError(null);
+      },
+      (err: any) => {
+        setLoadingStoreOrders(false);
+        setStoreOrdersError(err?.message || 'Imeshindwa kusoma oda kutoka database.');
+      }
+    );
+
+    return () => unsub();
+  }, [isAuthenticated, isFirebaseAdmin]);
+
+  // Load registered users, notification history, custom adult videos, adult endpoint, premium apps, and store items once unlocked
   useEffect(() => {
     if (isAuthenticated) {
       loadUsers();
@@ -189,8 +274,151 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
       loadEndpoint();
       loadCustomAdultVideos();
       loadAdminApps();
+      loadAdminStoreItems();
     }
-  }, [isAuthenticated]);
+  }, [isAuthenticated, isFirebaseAdmin]);
+
+  const handleAdminGoogleLogin = async () => {
+    setAdminAuthBusy(true);
+    setAdminAuthNotice(null);
+    try {
+      await loginWithGoogle();
+    } catch (err: any) {
+      setAdminAuthNotice(err?.message || 'Imeshindwa kuingia kwa Google.');
+    } finally {
+      setAdminAuthBusy(false);
+    }
+  };
+
+  const handleAdminFirebaseSignOut = async () => {
+    setAdminAuthBusy(true);
+    try {
+      await logOut();
+    } finally {
+      setAdminAuthBusy(false);
+    }
+  };
+
+  const loadAdminStoreItems = async () => {
+    setLoadingStoreItems(true);
+    try {
+      const list = await getStoreItems();
+      setStoreItems(list);
+    } finally {
+      setLoadingStoreItems(false);
+    }
+  };
+
+  const handleAddStoreItem = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAddingStoreItem(true);
+    setStoreActionNotice(null);
+    try {
+      const created = await addStoreItem({
+        title: newStoreTitle,
+        imageUrl: newStoreImageUrl,
+        videoUrl: newStoreVideoUrl,
+        price: newStorePrice,
+        category: newStoreCategory,
+        description: newStoreDesc,
+        inStock: newStoreInStock,
+      });
+      setStoreActionNotice({
+        success: true,
+        message: `Bidhaa "${created.title}" imechapishwa kwenye Store.`,
+      });
+      setNewStoreTitle('');
+      setNewStoreImageUrl('');
+      setNewStoreVideoUrl('');
+      setNewStorePrice('');
+      setNewStoreDesc('');
+      setNewStoreInStock(true);
+      await loadAdminStoreItems();
+    } catch (err: any) {
+      setStoreActionNotice({
+        success: false,
+        message: err?.message || 'Imeshindwa kuhifadhi bidhaa. Hakikisha umeingia na akaunti ya Admin (sangabmw@gmail.com).',
+      });
+    } finally {
+      setAddingStoreItem(false);
+    }
+  };
+
+  const handleToggleStoreStock = async (item: StoreItem) => {
+    setStoreActionNotice(null);
+    try {
+      await updateStoreItem(item.id, { inStock: !item.inStock });
+      setStoreItems((prev) =>
+        prev.map((i) => (i.id === item.id ? { ...i, inStock: !item.inStock } : i))
+      );
+      setStoreActionNotice({
+        success: true,
+        message: `"${item.title}" sasa ni ${!item.inStock ? 'Inapatikana' : 'Imeisha'}.`,
+      });
+    } catch (err: any) {
+      setStoreActionNotice({
+        success: false,
+        message: err?.message || 'Imeshindwa kubadili hali ya bidhaa.',
+      });
+    }
+  };
+
+  const handleDeleteStoreItem = async (item: StoreItem) => {
+    if (!window.confirm(`Una uhakika unataka kufuta "${item.title}" kwenye Store?`)) return;
+    setStoreActionNotice(null);
+    try {
+      await deleteStoreItem(item.id);
+      setStoreItems((prev) => prev.filter((i) => i.id !== item.id));
+      setStoreActionNotice({ success: true, message: `"${item.title}" imefutwa.` });
+    } catch (err: any) {
+      setStoreActionNotice({
+        success: false,
+        message: err?.message || 'Imeshindwa kufuta bidhaa.',
+      });
+    }
+  };
+
+  const handleUpdateOrderStatus = async (orderId: string, status: StoreOrderStatus) => {
+    setStoreActionNotice(null);
+    try {
+      await updateStoreOrderStatus(orderId, status);
+      setStoreActionNotice({
+        success: true,
+        message: `Hali ya oda imebadilishwa kuwa "${STORE_ORDER_STATUS_LABELS[status]}".`,
+      });
+    } catch (err: any) {
+      setStoreActionNotice({
+        success: false,
+        message: err?.message || 'Imeshindwa kubadili hali ya oda.',
+      });
+    }
+  };
+
+  const handleDeleteOrder = async (order: StoreOrder) => {
+    if (!window.confirm(`Futa oda ya "${order.itemTitle}" kutoka kwa ${order.userName}?`)) return;
+    setStoreActionNotice(null);
+    try {
+      await deleteStoreOrder(order.id);
+      setStoreActionNotice({ success: true, message: 'Oda imefutwa.' });
+    } catch (err: any) {
+      setStoreActionNotice({
+        success: false,
+        message: err?.message || 'Imeshindwa kufuta oda.',
+      });
+    }
+  };
+
+  const handleCopyPhone = async (orderId: string, phone: string) => {
+    try {
+      await navigator.clipboard.writeText(phone);
+      setCopiedPhoneOrderId(orderId);
+      setTimeout(() => setCopiedPhoneOrderId(null), 2000);
+    } catch {
+      // ignore
+    }
+  };
+
+  const pendingOrdersCount = storeOrders.filter((o) => o.status === 'pending').length;
 
   const loadAdminApps = async () => {
     setLoadingApps(true);
@@ -432,7 +660,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
 
   const loadNotificationLogs = async () => {
     setLoadingLogs(true);
-    const logs = await fetchNotifications(50);
+    const logs = await fetchNotifications(50, isFirebaseAdmin);
     setNotifications(logs);
     setLoadingLogs(false);
   };
@@ -656,6 +884,64 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
         </div>
       </div>
 
+      {/* Firebase Admin Database Auth Banner */}
+      {!isFirebaseAdmin ? (
+        <div className="mt-5 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <ShieldAlert className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+            <div className="space-y-0.5">
+              <div className="text-xs sm:text-sm font-black text-amber-300">
+                Ingia na Akaunti ya Admin ili Kusoma & Kuhifadhi kwenye Database
+              </div>
+              <p className="text-[11px] text-amber-100/80">
+                {firebaseUser
+                  ? `Umeingia kama ${firebaseUser.email}. Ili kudhibiti Store, Oda, Users na App Premium, tafadhali ingia na akaunti rasmi ya Admin (sangabmw@gmail.com).`
+                  : 'Database imelindwa kwa usalama. Bonyeza hapa kuingia na Google (sangabmw@gmail.com) ili uweze kuona oda, watumiaji na kuchapisha bidhaa.'}
+              </p>
+              {adminAuthNotice && (
+                <p className="text-[11px] text-red-300 font-semibold">{adminAuthNotice}</p>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              disabled={adminAuthBusy}
+              onClick={handleAdminGoogleLogin}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white hover:bg-gray-100 text-black text-xs font-black transition cursor-pointer disabled:opacity-60"
+            >
+              <LogIn className="w-3.5 h-3.5" />
+              <span>{adminAuthBusy ? 'Inaingia...' : 'Ingia na Google'}</span>
+            </button>
+            {firebaseUser && (
+              <button
+                type="button"
+                disabled={adminAuthBusy}
+                onClick={handleAdminFirebaseSignOut}
+                className="px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 text-xs font-bold transition cursor-pointer"
+              >
+                Toka
+              </button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="mt-5 px-4 py-2.5 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs text-emerald-300 font-semibold">
+            <ShieldCheck className="w-4 h-4 shrink-0" />
+            <span>Database Admin imethibitishwa: {firebaseUser?.email}</span>
+          </div>
+          <button
+            type="button"
+            disabled={adminAuthBusy}
+            onClick={handleAdminFirebaseSignOut}
+            className="text-[11px] font-bold text-gray-300 hover:text-white underline cursor-pointer"
+          >
+            Toka
+          </button>
+        </div>
+      )}
+
       {/* KPI Stats Bar */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 my-6">
         <div className="p-5 rounded-2xl bg-[#141416] border border-zinc-800">
@@ -763,6 +1049,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
         >
           <Video className="w-4 h-4" />
           <span>Upload Video ({customAdultVideos.length})</span>
+        </button>
+
+        <button
+          onClick={() => {
+            setActiveTab('store');
+            loadAdminStoreItems();
+          }}
+          className={`flex items-center gap-2 px-3.5 sm:px-5 py-2 sm:py-2.5 rounded-xl font-bold text-xs uppercase tracking-wider transition cursor-pointer ${
+            activeTab === 'store'
+              ? 'bg-[#ff6b35] text-black shadow-md shadow-[#ff6b35]/20'
+              : 'text-gray-400 hover:text-white hover:bg-zinc-800'
+          }`}
+        >
+          <ShoppingBag className="w-4 h-4" />
+          <span>Store & Orders ({storeItems.length})</span>
+          {pendingOrdersCount > 0 && (
+            <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${activeTab === 'store' ? 'bg-black text-[#ff6b35]' : 'bg-[#ff6b35] text-black'}`}>
+              {pendingOrdersCount}
+            </span>
+          )}
         </button>
       </div>
 
@@ -2632,6 +2938,496 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
           </div>
         </div>
       )}
+
+      {/* ======================================================== */}
+      {/* TAB 6: STORE & ORDERS MANAGER */}
+      {/* ======================================================== */}
+      {activeTab === 'store' && (
+        <div className="space-y-6">
+          {/* Sub-tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2 bg-[#141416] p-1.5 rounded-2xl border border-zinc-800">
+              <button
+                type="button"
+                onClick={() => setStoreSubTab('items')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  storeSubTab === 'items'
+                    ? 'bg-[#ff6b35] text-black'
+                    : 'text-gray-400 hover:text-white hover:bg-zinc-800'
+                }`}
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span>Bidhaa ({storeItems.length})</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setStoreSubTab('orders')}
+                className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition cursor-pointer ${
+                  storeSubTab === 'orders'
+                    ? 'bg-[#ff6b35] text-black'
+                    : 'text-gray-400 hover:text-white hover:bg-zinc-800'
+                }`}
+              >
+                <Package className="w-3.5 h-3.5" />
+                <span>Oda ({storeOrders.length})</span>
+                {pendingOrdersCount > 0 && (
+                  <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${storeSubTab === 'orders' ? 'bg-black text-[#ff6b35]' : 'bg-amber-500 text-black'}`}>
+                    {pendingOrdersCount} mpya
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <button
+              type="button"
+              onClick={loadAdminStoreItems}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 text-xs font-bold transition cursor-pointer"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${loadingStoreItems ? 'animate-spin' : ''}`} />
+              <span>Sasisha Bidhaa</span>
+            </button>
+          </div>
+
+          {storeActionNotice && (
+            <div
+              className={`p-3.5 rounded-2xl border text-xs flex items-center gap-2 ${
+                storeActionNotice.success
+                  ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                  : 'bg-red-500/10 border-red-500/30 text-red-300'
+              }`}
+            >
+              {storeActionNotice.success ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0" />
+              ) : (
+                <AlertCircle className="w-4 h-4 shrink-0" />
+              )}
+              <span>{storeActionNotice.message}</span>
+            </div>
+          )}
+
+          {/* SUB-TAB 1: STORE ITEMS */}
+          {storeSubTab === 'items' && (
+            <div className="space-y-6">
+              {/* Add Product Form */}
+              <form
+                onSubmit={handleAddStoreItem}
+                className="bg-[#141416] border border-zinc-800 rounded-3xl p-5 sm:p-6 space-y-4"
+              >
+                <div className="flex items-center gap-2 border-b border-zinc-800 pb-3">
+                  <Plus className="w-5 h-5 text-[#ff6b35]" />
+                  <h3 className="text-base font-black text-white">Ongeza Bidhaa Kwenye Store</h3>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="block text-xs font-bold text-gray-300 mb-1.5">
+                      Jina la Bidhaa *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={newStoreTitle}
+                      onChange={(e) => setNewStoreTitle(e.target.value)}
+                      placeholder="Mfano: Wireless Earbuds Pro"
+                      maxLength={120}
+                      className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-300 mb-1.5">
+                      Bei (Hiari)
+                    </label>
+                    <input
+                      type="text"
+                      value={newStorePrice}
+                      onChange={(e) => setNewStorePrice(e.target.value)}
+                      placeholder="Mfano: TZS 45,000 au $18"
+                      maxLength={60}
+                      className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-300 mb-1.5">
+                      Link ya Picha *
+                    </label>
+                    <input
+                      type="url"
+                      required
+                      value={newStoreImageUrl}
+                      onChange={(e) => setNewStoreImageUrl(e.target.value)}
+                      placeholder="https://example.com/product.jpg"
+                      maxLength={1000}
+                      className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-300 mb-1.5">
+                      Link ya Video Fupi (Hiari)
+                    </label>
+                    <input
+                      type="url"
+                      value={newStoreVideoUrl}
+                      onChange={(e) => setNewStoreVideoUrl(e.target.value)}
+                      placeholder="https://example.com/demo.mp4 au YouTube link"
+                      maxLength={1000}
+                      className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-xs font-bold text-gray-300 mb-1.5">
+                      Kategoria (Hiari)
+                    </label>
+                    <input
+                      type="text"
+                      value={newStoreCategory}
+                      onChange={(e) => setNewStoreCategory(e.target.value)}
+                      placeholder="Mfano: Electronics, Fashion, VIP"
+                      maxLength={60}
+                      className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35]"
+                    />
+                  </div>
+
+                  <div className="flex items-end">
+                    <label className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl bg-[#0c0c0e] border border-zinc-700/80 cursor-pointer w-full">
+                      <input
+                        type="checkbox"
+                        checked={newStoreInStock}
+                        onChange={(e) => setNewStoreInStock(e.target.checked)}
+                        className="accent-[#ff6b35] w-4 h-4"
+                      />
+                      <span className="text-xs font-bold text-gray-200">
+                        Inapatikana (In Stock)
+                      </span>
+                    </label>
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-gray-300 mb-1.5">
+                    Maelezo Mafupi ya Bidhaa *
+                  </label>
+                  <textarea
+                    required
+                    rows={3}
+                    value={newStoreDesc}
+                    onChange={(e) => setNewStoreDesc(e.target.value)}
+                    placeholder="Andika maelezo mafupi ya bidhaa..."
+                    maxLength={1000}
+                    className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35] resize-none"
+                  />
+                </div>
+
+                {newStoreImageUrl.trim().startsWith('http') && (
+                  <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#0c0c0e] border border-zinc-800">
+                    <img
+                      src={newStoreImageUrl}
+                      alt="Preview"
+                      className="w-16 h-16 rounded-xl object-cover bg-zinc-900 shrink-0"
+                    />
+                    <div className="text-xs text-gray-400">
+                      Muonekano wa picha ya bidhaa kabla ya kuchapisha.
+                    </div>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={addingStoreItem || !isFirebaseAdmin}
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] hover:from-[#e55a2b] hover:to-[#ff6b35] text-black text-xs font-black uppercase tracking-wider shadow-lg shadow-[#ff6b35]/20 transition cursor-pointer disabled:opacity-50"
+                >
+                  <ShoppingBag className="w-4 h-4" />
+                  <span>{addingStoreItem ? 'Inachapisha...' : 'Chapisha Kwenye Store'}</span>
+                </button>
+              </form>
+
+              {/* Published Store Products List */}
+              <div className="space-y-3">
+                <h3 className="text-sm font-black text-white">
+                  Bidhaa Zilizochapishwa ({storeItems.length})
+                </h3>
+
+                {loadingStoreItems ? (
+                  <div className="py-10 text-center text-xs text-gray-400">Inapakia bidhaa...</div>
+                ) : storeItems.length === 0 ? (
+                  <div className="py-10 text-center bg-[#141416] border border-zinc-800 rounded-2xl text-xs text-gray-400">
+                    Hakuna bidhaa bado. Tumia fomu hapo juu kuongeza bidhaa ya kwanza.
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                    {storeItems.map((item) => (
+                      <div
+                        key={item.id}
+                        className="bg-[#141416] border border-zinc-800 rounded-2xl overflow-hidden flex flex-col"
+                      >
+                        <div className="relative aspect-[16/10] bg-black">
+                          <img
+                            src={item.imageUrl}
+                            alt={item.title}
+                            className="w-full h-full object-cover"
+                          />
+                          <span
+                            className={`absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-black uppercase ${
+                              item.inStock
+                                ? 'bg-emerald-500/90 text-black'
+                                : 'bg-red-600/90 text-white'
+                            }`}
+                          >
+                            {item.inStock ? 'In Stock' : 'Imeisha'}
+                          </span>
+                          {item.videoUrl && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewStoreVideo(item)}
+                              className="absolute bottom-2 right-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-black/80 hover:bg-[#ff6b35] text-white hover:text-black text-[10px] font-bold cursor-pointer"
+                            >
+                              <Play className="w-3 h-3" />
+                              <span>Video</span>
+                            </button>
+                          )}
+                        </div>
+
+                        <div className="p-4 flex flex-col flex-1 justify-between gap-3">
+                          <div>
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="text-sm font-bold text-white line-clamp-1">{item.title}</h4>
+                              {item.price && (
+                                <span className="text-xs font-black text-[#ff6b35] shrink-0">{item.price}</span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-gray-400 mt-1 line-clamp-2">{item.description}</p>
+                            <div className="text-[10px] text-gray-500 mt-1">{item.category}</div>
+                          </div>
+
+                          <div className="pt-3 border-t border-zinc-800 flex items-center justify-between gap-2">
+                            <button
+                              type="button"
+                              disabled={!isFirebaseAdmin}
+                              onClick={() => handleToggleStoreStock(item)}
+                              className="px-3 py-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-[11px] font-bold text-gray-200 cursor-pointer disabled:opacity-40"
+                            >
+                              {item.inStock ? 'Weka Imeisha' : 'Weka Ipo'}
+                            </button>
+
+                            <button
+                              type="button"
+                              disabled={!isFirebaseAdmin}
+                              onClick={() => handleDeleteStoreItem(item)}
+                              className="p-1.5 rounded-lg bg-red-600/15 hover:bg-red-600 text-red-400 hover:text-white transition cursor-pointer disabled:opacity-40"
+                              title="Futa Bidhaa"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* SUB-TAB 2: CUSTOMER ORDERS */}
+          {storeSubTab === 'orders' && (
+            <div className="space-y-4">
+              {!isFirebaseAdmin ? (
+                <div className="p-6 rounded-2xl bg-[#141416] border border-amber-500/30 text-center space-y-2">
+                  <Lock className="w-8 h-8 text-amber-400 mx-auto" />
+                  <p className="text-xs text-gray-300">
+                    Ingia na akaunti rasmi ya Admin (sangabmw@gmail.com) hapo juu ili uweze kuona oda za wateja.
+                  </p>
+                </div>
+              ) : storeOrdersError ? (
+                <div className="p-4 rounded-2xl bg-red-500/10 border border-red-500/30 text-xs text-red-300">
+                  {storeOrdersError}
+                </div>
+              ) : loadingStoreOrders ? (
+                <div className="py-12 text-center text-xs text-gray-400">Inapakia oda za wateja...</div>
+              ) : storeOrders.length === 0 ? (
+                <div className="py-12 text-center bg-[#141416] border border-zinc-800 rounded-2xl">
+                  <Package className="w-10 h-10 text-zinc-600 mx-auto mb-2" />
+                  <p className="text-xs text-gray-400">Hakuna oda yoyote iliyotumwa bado.</p>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  {storeOrders.map((order) => {
+                    const waUrl = buildWhatsAppLink(
+                      order.phone,
+                      `Habari ${order.userName}, kuhusu oda yako ya "${order.itemTitle}" kwenye BMW Cinema Store.`
+                    );
+                    return (
+                      <div
+                        key={order.id}
+                        className="bg-[#141416] border border-zinc-800 rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+                      >
+                        <div className="flex items-start gap-3.5 min-w-0 flex-1">
+                          {order.itemImageUrl && (
+                            <img
+                              src={order.itemImageUrl}
+                              alt={order.itemTitle}
+                              className="w-16 h-16 rounded-xl object-cover bg-zinc-900 shrink-0"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-sm font-black text-white">{order.itemTitle}</span>
+                              {order.itemPrice && (
+                                <span className="text-xs font-bold text-[#ff6b35]">{order.itemPrice}</span>
+                              )}
+                              <span
+                                className={`text-[10px] font-bold px-2 py-0.5 rounded-md ${
+                                  order.status === 'completed'
+                                    ? 'bg-emerald-500/15 text-emerald-400'
+                                    : order.status === 'contacted'
+                                    ? 'bg-blue-500/15 text-blue-400'
+                                    : order.status === 'cancelled'
+                                    ? 'bg-red-500/15 text-red-400'
+                                    : 'bg-amber-500/15 text-amber-400'
+                                }`}
+                              >
+                                {STORE_ORDER_STATUS_LABELS[order.status] || order.status}
+                              </span>
+                            </div>
+
+                            <div className="text-xs text-gray-300 flex items-center gap-3 flex-wrap">
+                              <span className="font-semibold">{order.userName}</span>
+                              {order.userEmail && <span className="text-gray-400">{order.userEmail}</span>}
+                            </div>
+
+                            <div className="flex items-center gap-2 flex-wrap pt-0.5">
+                              <a
+                                href={`tel:${order.phone}`}
+                                className="inline-flex items-center gap-1 text-xs font-mono font-bold text-emerald-400 hover:underline"
+                              >
+                                <Phone className="w-3.5 h-3.5" />
+                                <span>{order.phone}</span>
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => handleCopyPhone(order.id, order.phone)}
+                                className="p-1 rounded bg-zinc-800 hover:bg-zinc-700 text-gray-300 cursor-pointer"
+                                title="Copy Namba"
+                              >
+                                {copiedPhoneOrderId === order.id ? (
+                                  <Check className="w-3 h-3 text-emerald-400" />
+                                ) : (
+                                  <Copy className="w-3 h-3" />
+                                )}
+                              </button>
+                              {waUrl && (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-[10px] font-bold transition"
+                                >
+                                  <MessageCircle className="w-3 h-3" />
+                                  <span>WhatsApp</span>
+                                </a>
+                              )}
+                            </div>
+
+                            {order.note && (
+                              <p className="text-xs text-gray-300 bg-[#0c0c0e] border border-zinc-800/80 rounded-xl px-3 py-2 mt-1.5">
+                                {order.note}
+                              </p>
+                            )}
+
+                            <div className="text-[10px] text-gray-500 flex items-center gap-1 pt-0.5">
+                              <Clock className="w-3 h-3" />
+                              <span>{new Date(order.createdAt).toLocaleString()}</span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 shrink-0">
+                          <select
+                            value={order.status}
+                            onChange={(e) =>
+                              handleUpdateOrderStatus(order.id, e.target.value as StoreOrderStatus)
+                            }
+                            className="bg-[#0c0c0e] border border-zinc-700 rounded-xl px-3 py-2 text-xs font-bold text-white focus:outline-none focus:border-[#ff6b35]"
+                          >
+                            {STORE_ORDER_STATUSES.map((st) => (
+                              <option key={st} value={st}>
+                                {STORE_ORDER_STATUS_LABELS[st]}
+                              </option>
+                            ))}
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteOrder(order)}
+                            className="p-2 rounded-xl bg-red-600/15 hover:bg-red-600 text-red-400 hover:text-white transition cursor-pointer"
+                            title="Futa Oda"
+                          >
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* STORE VIDEO PREVIEW MODAL (ADMIN) */}
+      {previewStoreVideo && (() => {
+        const embed = getVideoEmbedInfo(previewStoreVideo.videoUrl);
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setPreviewStoreVideo(null)}
+          >
+            <div
+              className="w-full max-w-2xl bg-[#141416] border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-800">
+                <h4 className="text-sm font-black text-white truncate">{previewStoreVideo.title}</h4>
+                <button
+                  type="button"
+                  onClick={() => setPreviewStoreVideo(null)}
+                  className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-gray-300 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              <div className="aspect-video w-full bg-black">
+                {embed.kind === 'iframe' ? (
+                  <iframe
+                    src={embed.src}
+                    title={previewStoreVideo.title}
+                    className="w-full h-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                ) : embed.kind === 'direct' ? (
+                  <video
+                    src={embed.src}
+                    poster={previewStoreVideo.imageUrl}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-xs text-gray-400">
+                    Link ya video haifai.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

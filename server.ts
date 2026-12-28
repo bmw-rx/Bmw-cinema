@@ -351,6 +351,136 @@ async function startServer() {
   // 4. AI Studio backend endpoints (raw stream middleware — mounted before any body parser)
   app.use(createAiMorphMiddleware());
 
+  // 4b. AI Humanize / ZeroGPT proxy (strictly server-side; hides upstream source and strips metadata)
+  const BLOCKED_META_KEYS = new Set([
+    'creator',
+    'author',
+    'powered_by',
+    'poweredby',
+    'source',
+    'endpoint',
+    'api',
+    'api_url',
+    'website',
+    'owner',
+    'dev',
+    'developer',
+    'contact',
+  ]);
+
+  const sanitizePublicPayload = (value: unknown): unknown => {
+    if (typeof value === 'string') {
+      if (/ikyyxd|davidcyril|officialhectormanuel|hardstone|snapai/i.test(value)) {
+        return '';
+      }
+      return value;
+    }
+    if (Array.isArray(value)) {
+      return value.map((item) => sanitizePublicPayload(item));
+    }
+    if (value && typeof value === 'object') {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+        if (BLOCKED_META_KEYS.has(k.toLowerCase())) continue;
+        const cleanVal = sanitizePublicPayload(v);
+        if (cleanVal !== undefined) out[k] = cleanVal;
+      }
+      return out;
+    }
+    return value;
+  };
+
+  const handleHumanizeRequest = async (rawText: unknown, res: express.Response) => {
+    try {
+      const q = String(rawText || '').trim();
+      if (!q) {
+        res.status(400).json({ status: false, error: 'Tafadhali weka maandishi kwanza.' });
+        return;
+      }
+      if (q.length > 10000) {
+        res
+          .status(400)
+          .json({ status: false, error: 'Maandishi ni marefu mno (kiwango cha juu herufi 10,000).' });
+        return;
+      }
+
+      const upstreamRes = await fetch(
+        `https://api.ikyyxd.my.id/ai/zerogpt?q=${encodeURIComponent(q)}`,
+        {
+          method: 'GET',
+          headers: {
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+            Accept: 'application/json, text/plain, */*',
+          },
+          signal: AbortSignal.timeout(30000),
+        }
+      );
+
+      const text = await upstreamRes.text();
+      if (!text || text.trim().startsWith('<')) {
+        res.status(502).json({
+          status: false,
+          error: 'Huduma ya ukaguzi wa maandishi haijibu inavyotakiwa kwa sasa. Jaribu tena baadaye.',
+        });
+        return;
+      }
+
+      let rawJson: any;
+      try {
+        rawJson = JSON.parse(text);
+      } catch {
+        res.status(200).json({
+          status: true,
+          query: q,
+          data: { result: sanitizePublicPayload(text.trim()) },
+        });
+        return;
+      }
+
+      const rawErr = String(rawJson?.error || rawJson?.message || '');
+      if (
+        !upstreamRes.ok ||
+        rawJson?.status === false ||
+        rawJson?.success === false ||
+        /blocked|forbidden|rate.?limit/i.test(rawErr)
+      ) {
+        res.status(502).json({
+          status: false,
+          error:
+            'Huduma ya AI Humanize / ZeroGPT haipatikani kwa sasa kutoka kwenye seva hii. Tafadhali jaribu tena baadaye.',
+        });
+        return;
+      }
+
+      const payload = rawJson?.data ?? rawJson?.result ?? rawJson;
+      const cleanData =
+        typeof payload === 'string'
+          ? { result: sanitizePublicPayload(payload) }
+          : sanitizePublicPayload(payload);
+
+      res.status(200).json({
+        status: true,
+        query: q,
+        data: cleanData,
+      });
+    } catch (err: any) {
+      const msg =
+        err?.name === 'TimeoutError'
+          ? 'Seva imechukua muda mrefu kujibu. Tafadhali jaribu tena.'
+          : 'Imeshindwa kufikia huduma ya AI Humanize kwa sasa.';
+      res.status(502).json({ status: false, error: msg });
+    }
+  };
+
+  app.get('/api/humanize', (req, res) => {
+    void handleHumanizeRequest(req.query.q, res);
+  });
+
+  app.post('/api/humanize', express.json({ limit: '1mb' }), (req, res) => {
+    void handleHumanizeRequest(req.body?.q ?? req.body?.text, res);
+  });
+
   // 5. Strict JSON 404 for any unmatched /api/* route (never fall through to HTML 200)
   app.use('/api', (_req, res) => {
     res.status(404).json({ status: false, error: 'Huduma ya API haipatikani.' });

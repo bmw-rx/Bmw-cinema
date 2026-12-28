@@ -20,9 +20,11 @@ import {
   ZoomIn,
   Info,
   Trash2,
+  FileText,
 } from 'lucide-react';
 import {
   ChatPreset,
+  HumanizeResult,
   RETAKE_EXPRESSIONS,
   fetchAiStyles,
   fetchVideoStyles,
@@ -36,6 +38,7 @@ import {
   submitVideoStyle,
   submitVideoCustom,
   queryVideoTask,
+  submitHumanizeCheck,
 } from '../api/aiMorph';
 
 type ToolId =
@@ -46,7 +49,8 @@ type ToolId =
   | 'inpaint'
   | 'retake'
   | 'video-style'
-  | 'video-custom';
+  | 'video-custom'
+  | 'humanize';
 
 interface ToolDef {
   id: ToolId;
@@ -115,6 +119,13 @@ const TOOLS: ToolDef[] = [
     description: 'Tengeneza video kutoka kwenye picha kwa kuandika prompt yako mwenyewe.',
     icon: Video,
     isVideo: true,
+  },
+  {
+    id: 'humanize',
+    label: 'Humanize',
+    title: 'AI Humanize & ZeroGPT',
+    description: 'Kagua maandishi kwa ZeroGPT na uyapate yakiwa na uhalisia wa kibinadamu.',
+    icon: FileText,
   },
 ];
 
@@ -422,6 +433,11 @@ export const AIMorphView: React.FC = () => {
   const [videoGender, setVideoGender] = useState<'female' | 'male'>('female');
   const [videoPrompt, setVideoPrompt] = useState('');
 
+  // Humanize / ZeroGPT state
+  const [humanizeInput, setHumanizeInput] = useState('');
+  const [humanizeResult, setHumanizeResult] = useState<HumanizeResult | null>(null);
+  const [copiedHumanize, setCopiedHumanize] = useState(false);
+
   // Processing & Results
   const [submitting, setSubmitting] = useState(false);
   const [loadingMessage, setLoadingMessage] = useState('Inachakata picha yako...');
@@ -594,6 +610,26 @@ export const AIMorphView: React.FC = () => {
     e.preventDefault();
     setErrorMsg(null);
 
+    if (activeTool === 'humanize') {
+      const cleaned = humanizeInput.trim();
+      if (!cleaned) {
+        setErrorMsg('Tafadhali andika au bandika maandishi kwanza.');
+        return;
+      }
+      setSubmitting(true);
+      setLoadingMessage('Inakagua maandishi...');
+      try {
+        const res = await submitHumanizeCheck(cleaned);
+        setHumanizeResult(res);
+        setResultMeta(`AI Humanize · ZeroGPT · ${cleaned.split(/\s+/).filter(Boolean).length} maneno`);
+      } catch (err: any) {
+        setErrorMsg(err?.message || 'Imeshindwa kukagua maandishi. Tafadhali jaribu tena.');
+      } finally {
+        setSubmitting(false);
+      }
+      return;
+    }
+
     if (!photoFile) {
       setErrorMsg('Tafadhali pakia picha kwanza kabla ya kuendelea.');
       return;
@@ -716,6 +752,8 @@ export const AIMorphView: React.FC = () => {
   const currentTool = TOOLS.find((t) => t.id === activeTool) || TOOLS[0];
   const isVideoTab = Boolean(currentTool.isVideo);
 
+  const isTextTab = activeTool === 'humanize';
+
   const submitButtonLabel =
     activeTool === 'aimorph'
       ? 'Tengeneza'
@@ -729,7 +767,9 @@ export const AIMorphView: React.FC = () => {
               ? 'Jaza'
               : activeTool === 'retake'
                 ? 'Badilisha'
-                : 'Tengeneza Video';
+                : activeTool === 'humanize'
+                  ? 'Kagua / Humanize'
+                  : 'Tengeneza Video';
 
   return (
     <div className="min-h-screen bg-[#0f0f1a] text-slate-100 flex flex-col">
@@ -835,13 +875,53 @@ export const AIMorphView: React.FC = () => {
                 onSubmit={handleSubmit}
                 className="xl:col-span-5 bg-[#151526] border border-[#252540] rounded-2xl p-5 sm:p-6 space-y-5 animate-fadeIn"
               >
-                {/* Primary Image Upload */}
-                <ImageDropzone
-                  label={activeTool === 'inpaint' ? '1. Pakia Picha Kuu' : 'Pakia Picha'}
-                  file={photoFile}
-                  previewUrl={photoPreview}
-                  onSelect={handleSetPhoto}
-                />
+                {/* Primary Image Upload (hidden on text-only Humanize tab) */}
+                {!isTextTab && (
+                  <ImageDropzone
+                    label={activeTool === 'inpaint' ? '1. Pakia Picha Kuu' : 'Pakia Picha'}
+                    file={photoFile}
+                    previewUrl={photoPreview}
+                    onSelect={handleSetPhoto}
+                  />
+                )}
+
+                {isTextTab && (
+                  <div className="space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="humanize-input" className="text-sm font-medium text-slate-200">
+                        Weka Maandishi
+                      </label>
+                      <span className="text-xs text-slate-400 tabular-nums">
+                        {humanizeInput.trim() ? humanizeInput.trim().split(/\s+/).length : 0} maneno · {humanizeInput.length} / 10,000
+                      </span>
+                    </div>
+                    <textarea
+                      id="humanize-input"
+                      rows={8}
+                      maxLength={10000}
+                      value={humanizeInput}
+                      onChange={(e) => setHumanizeInput(e.target.value)}
+                      placeholder="Andika au bandika maandishi yako hapa ili kukagua au kuyafanya yaonekane ya asili..."
+                      className="w-full rounded-xl bg-[#0f0f1a] border border-[#2c2c4a] focus:border-[#7c3aed] focus:outline-none px-3.5 py-3 text-sm text-white placeholder:text-slate-500 resize-y leading-relaxed"
+                    />
+                    {humanizeInput && (
+                      <div className="flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHumanizeInput('');
+                            setHumanizeResult(null);
+                            setErrorMsg(null);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-300 hover:text-white bg-[#1f1f38] hover:bg-[#2a2a4a] rounded-lg transition-colors cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Futa Maandishi</span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Tool-Specific Controls */}
                 {activeTool === 'aimorph' && (
@@ -1127,7 +1207,7 @@ export const AIMorphView: React.FC = () => {
                 )}
 
                 {/* Video Task Progress / Player */}
-                {!submitting && videoTaskId && (isVideoTab || videoStatus !== 'idle') && (
+                {!submitting && !isTextTab && videoTaskId && (isVideoTab || videoStatus !== 'idle') && (
                   <div className="space-y-4 animate-fadeIn">
                     <div className="rounded-xl bg-[#0f0f1a] border border-[#2c2c4a] p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                       <div className="min-w-0">
@@ -1206,7 +1286,7 @@ export const AIMorphView: React.FC = () => {
                 )}
 
                 {/* Image Results Grid (2x2 for multiple, clean full view for single) */}
-                {!submitting && resultImages.length > 0 && !(isVideoTab && videoStatus === 'pending') && (
+                {!submitting && !isTextTab && resultImages.length > 0 && !(isVideoTab && videoStatus === 'pending') && (
                   <div
                     className={`grid gap-4 animate-fadeIn ${
                       resultImages.length > 1 ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1'
@@ -1251,15 +1331,169 @@ export const AIMorphView: React.FC = () => {
                   </div>
                 )}
 
+                {/* Humanize / ZeroGPT Result Panel */}
+                {!submitting && isTextTab && humanizeResult && (() => {
+                  const raw = humanizeResult.data;
+                  const obj = raw && typeof raw === 'object' ? (raw as Record<string, any>) : null;
+                  const primaryText =
+                    typeof raw === 'string'
+                      ? raw
+                      : obj
+                        ? String(
+                            obj.humanized ??
+                              obj.result ??
+                              obj.output ??
+                              obj.feedback ??
+                              obj.text ??
+                              obj.message ??
+                              ''
+                          ).trim()
+                        : '';
+                  const aiScoreRaw = obj
+                    ? (obj.fakePercentage ?? obj.aiPercentage ?? obj.ai_percentage ?? obj.ai_score ?? obj.score)
+                    : undefined;
+                  const aiScore =
+                    typeof aiScoreRaw === 'number'
+                      ? Math.max(0, Math.min(100, aiScoreRaw))
+                      : typeof aiScoreRaw === 'string' && !Number.isNaN(Number(aiScoreRaw))
+                        ? Math.max(0, Math.min(100, Number(aiScoreRaw)))
+                        : null;
+                  const humanScoreRaw = obj
+                    ? (obj.isHuman ?? obj.humanPercentage ?? obj.human_percentage ?? obj.human_score)
+                    : undefined;
+                  const humanScore =
+                    typeof humanScoreRaw === 'number'
+                      ? Math.max(0, Math.min(100, humanScoreRaw))
+                      : typeof humanScoreRaw === 'string' && !Number.isNaN(Number(humanScoreRaw))
+                        ? Math.max(0, Math.min(100, Number(humanScoreRaw)))
+                        : aiScore !== null
+                          ? Math.round((100 - aiScore) * 10) / 10
+                          : null;
+                  const textWords = obj?.textWords ?? obj?.totalWords ?? null;
+                  const aiWords = obj?.aiWords ?? null;
+                  const highlighted: string[] = Array.isArray(obj?.h)
+                    ? obj.h.filter((s: unknown) => typeof s === 'string' && s.trim())
+                    : Array.isArray(obj?.sentences)
+                      ? obj.sentences.filter((s: unknown) => typeof s === 'string' && s.trim())
+                      : [];
+
+                  const copyTarget = primaryText || JSON.stringify(raw, null, 2);
+
+                  return (
+                    <div className="space-y-4 animate-fadeIn">
+                      {(aiScore !== null || humanScore !== null) && (
+                        <div className="rounded-xl bg-[#0f0f1a] border border-[#2c2c4a] p-4 space-y-3">
+                          <div className="grid grid-cols-2 gap-3">
+                            <div className="rounded-lg bg-[#161628] border border-[#252540] p-3">
+                              <p className="text-xs text-slate-400">Alama ya AI</p>
+                              <p className="text-2xl font-bold text-[#a78bfa] tabular-nums mt-0.5">
+                                {aiScore !== null ? `${aiScore}%` : '—'}
+                              </p>
+                            </div>
+                            <div className="rounded-lg bg-[#161628] border border-[#252540] p-3">
+                              <p className="text-xs text-slate-400">Uhalisia (Human)</p>
+                              <p className="text-2xl font-bold text-emerald-400 tabular-nums mt-0.5">
+                                {humanScore !== null ? `${humanScore}%` : '—'}
+                              </p>
+                            </div>
+                          </div>
+                          {aiScore !== null && (
+                            <div className="w-full h-2.5 bg-[#1e1e36] rounded-full overflow-hidden">
+                              <div
+                                className="h-full bg-gradient-to-r from-[#7c3aed] to-[#6366f1] transition-all duration-500"
+                                style={{ width: `${aiScore}%` }}
+                              />
+                            </div>
+                          )}
+                          {(textWords !== null || aiWords !== null) && (
+                            <p className="text-xs text-slate-400 tabular-nums">
+                              {textWords !== null ? `Jumla ya maneno: ${textWords}` : ''}
+                              {textWords !== null && aiWords !== null ? ' · ' : ''}
+                              {aiWords !== null ? `Maneno ya AI: ${aiWords}` : ''}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      {primaryText && (
+                        <div className="rounded-xl bg-[#0f0f1a] border border-[#2c2c4a] p-4 space-y-3">
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="text-xs font-medium text-slate-300">Matokeo</p>
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                try {
+                                  await navigator.clipboard.writeText(copyTarget);
+                                  setCopiedHumanize(true);
+                                  setTimeout(() => setCopiedHumanize(false), 1800);
+                                } catch {}
+                              }}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium bg-[#1f1f38] hover:bg-[#2a2a4a] text-slate-200 cursor-pointer"
+                            >
+                              {copiedHumanize ? (
+                                <>
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                  <span>Imenakiliwa</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="w-3.5 h-3.5" />
+                                  <span>Nakili</span>
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <p className="text-sm text-slate-100 whitespace-pre-wrap leading-relaxed">
+                            {primaryText}
+                          </p>
+                        </div>
+                      )}
+
+                      {highlighted.length > 0 && (
+                        <div className="rounded-xl bg-[#0f0f1a] border border-[#2c2c4a] p-4 space-y-2">
+                          <p className="text-xs font-medium text-slate-300">Sentensi zilizotambuliwa</p>
+                          <ul className="space-y-1.5 text-xs text-slate-200 list-disc pl-4">
+                            {highlighted.map((s, i) => (
+                              <li key={i}>{s}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
+
+                      {!primaryText && aiScore === null && humanScore === null && highlighted.length === 0 && (
+                        <div className="rounded-xl bg-[#0f0f1a] border border-[#2c2c4a] p-4 space-y-2">
+                          <p className="text-xs font-medium text-slate-300">Majibu ya Ukaguzi</p>
+                          <div className="text-sm text-slate-200 space-y-1.5">
+                            {obj
+                              ? Object.entries(obj).map(([k, v]) => (
+                                  <div key={k} className="flex flex-wrap gap-1.5">
+                                    <span className="text-slate-400 font-medium">{k}:</span>
+                                    <span className="break-words">
+                                      {typeof v === 'object' ? JSON.stringify(v) : String(v)}
+                                    </span>
+                                  </div>
+                                ))
+                              : String(raw)}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+
                 {/* Empty State */}
-                {!submitting && resultImages.length === 0 && !videoTaskId && (
+                {!submitting &&
+                  ((isTextTab && !humanizeResult) ||
+                    (!isTextTab && resultImages.length === 0 && !videoTaskId)) && (
                   <div className="flex-1 flex flex-col items-center justify-center py-16 text-center gap-2 text-slate-400">
                     <currentTool.icon className="w-10 h-10 text-[#7c3aed]/60 mb-1" />
                     <p className="text-sm font-medium text-slate-300">
                       Hakuna matokeo bado
                     </p>
                     <p className="text-xs max-w-sm">
-                      Pakia picha upande wa kushoto, chagua mipangilio unayotaka kisha bonyeza &ldquo;{submitButtonLabel}&rdquo;.
+                      {isTextTab
+                        ? `Andika au bandika maandishi upande wa kushoto kisha bonyeza "${submitButtonLabel}".`
+                        : `Pakia picha upande wa kushoto, chagua mipangilio unayotaka kisha bonyeza "${submitButtonLabel}".`}
                     </p>
                   </div>
                 )}

@@ -5,17 +5,18 @@
       "description": "User profile details stored upon account creation including referral stats and notification settings.",
       "type": "object",
       "properties": {
-        "uid": { "type": "string", "description": "Firebase Auth user ID" },
-        "email": { "type": "string", "description": "Account email address" },
+        "uid": { "type": "string", "maxLength": 128, "description": "Firebase Auth user ID" },
+        "email": { "type": "string", "maxLength": 160, "description": "Account email address" },
         "displayName": { "type": "string", "maxLength": 100, "description": "Full name or screen name" },
-        "photoURL": { "type": "string", "description": "Profile picture URL" },
-        "createdAt": { "type": "string", "description": "ISO timestamp of account creation" },
-        "lastLoginAt": { "type": "string", "description": "ISO timestamp of last login" },
-        "referralCode": { "type": "string", "description": "User unique referral code" },
-        "referredBy": { "type": "string", "description": "Referral code used during registration" },
+        "photoURL": { "type": "string", "maxLength": 1000, "description": "Profile picture URL" },
+        "createdAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of account creation" },
+        "lastLoginAt": { "type": "string", "maxLength": 64, "description": "ISO timestamp of last login" },
+        "lastUpdatedPreferences": { "type": "string", "maxLength": 64, "description": "ISO timestamp of preference update" },
+        "referralCode": { "type": "string", "maxLength": 32, "description": "User unique referral code" },
+        "referredBy": { "type": "string", "maxLength": 32, "description": "Referral code used during registration" },
         "referralCount": { "type": "number", "description": "Number of users who registered using this code" },
         "referralPoints": { "type": "number", "description": "Total reward points earned" },
-        "vipStatus": { "type": "string", "description": "VIP Tier: free, silver, gold, vip" },
+        "vipStatus": { "type": "string", "enum": ["free", "silver", "gold", "vip"], "description": "VIP tier" },
         "notificationsEnabled": { "type": "boolean", "description": "Whether push notifications are allowed by user" },
         "emailNotificationsEnabled": { "type": "boolean", "description": "Whether email updates are allowed by user" }
       },
@@ -26,12 +27,12 @@
       "description": "A saved movie in the user cloud library.",
       "type": "object",
       "properties": {
-        "movieId": { "type": "string" },
+        "movieId": { "type": "string", "maxLength": 64 },
         "title": { "type": "string", "maxLength": 200 },
-        "posterPath": { "type": "string" },
+        "posterPath": { "type": "string", "maxLength": 1000 },
         "rating": { "type": "number" },
-        "year": { "type": "string" },
-        "addedAt": { "type": "string" }
+        "year": { "type": "string", "maxLength": 16 },
+        "addedAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["movieId", "title", "addedAt"]
     },
@@ -40,10 +41,10 @@
       "description": "Log entry of friend who registered with referral code",
       "type": "object",
       "properties": {
-        "refereeUid": { "type": "string" },
-        "refereeName": { "type": "string" },
+        "refereeUid": { "type": "string", "maxLength": 128 },
+        "refereeName": { "type": "string", "maxLength": 100 },
         "rewardPoints": { "type": "number" },
-        "createdAt": { "type": "string" }
+        "createdAt": { "type": "string", "maxLength": 64 }
       },
       "required": ["refereeUid", "createdAt"]
     },
@@ -52,17 +53,113 @@
       "description": "Admin push notification sent to users or email recipients",
       "type": "object",
       "properties": {
-        "id": { "type": "string" },
-        "title": { "type": "string" },
-        "message": { "type": "string" },
-        "type": { "type": "string", "description": "movie | match | reward | urgent | general" },
-        "target": { "type": "string", "description": "all | specific" },
-        "targetEmail": { "type": "string" },
-        "linkUrl": { "type": "string" },
-        "createdAt": { "type": "string" },
-        "sentBy": { "type": "string" }
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "message": { "type": "string", "maxLength": 1500 },
+        "type": { "type": "string", "enum": ["movie", "match", "reward", "urgent", "general"] },
+        "target": { "type": "string", "enum": ["all", "specific"] },
+        "targetEmail": { "type": "string", "maxLength": 160 },
+        "linkUrl": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "sentBy": { "type": "string", "maxLength": 160 }
       },
       "required": ["title", "message", "createdAt"]
+    },
+    "MediaSetting": {
+      "title": "Media Setting",
+      "description": "Application-level configuration document managed by admin.",
+      "type": "object",
+      "properties": {
+        "adultEndpoint": { "type": "string", "maxLength": 500 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      }
+    },
+    "AdultVideo": {
+      "title": "Exclusive Video",
+      "description": "Custom exclusive video entry displayed inside App Premium.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "title": { "type": "string", "maxLength": 200 },
+        "thumbnail": { "type": "string", "maxLength": 1000 },
+        "downloadUrl": { "type": "string", "maxLength": 1000 },
+        "rawUrl": { "type": "string", "maxLength": 1000 },
+        "duration": { "type": "string", "maxLength": 32 },
+        "quality": { "type": "string", "maxLength": 64 },
+        "views": { "type": "number" },
+        "isCustom": { "type": "boolean" },
+        "episodes": { "type": "array", "description": "Optional bounded list of episodes (max 25)" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["title", "downloadUrl", "createdAt"]
+    },
+    "PremiumApp": {
+      "title": "Premium App",
+      "description": "Published APK / premium application card in App Premium.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128 },
+        "name": { "type": "string", "maxLength": 120 },
+        "icon": { "type": "string", "maxLength": 1000 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "downloadUrl": { "type": "string", "maxLength": 1000 },
+        "version": { "type": "string", "maxLength": 64 },
+        "category": { "type": "string", "maxLength": 64 },
+        "size": { "type": "string", "maxLength": 32 },
+        "badge": { "type": "string", "maxLength": 64 },
+        "downloadsCount": { "type": "number" },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["name", "downloadUrl", "createdAt"]
+    },
+    "StoreItem": {
+      "title": "Store Product",
+      "description": "Product published by admin in App Premium Store with image link, optional short video link, and short description.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "imageUrl": { "type": "string", "minLength": 8, "maxLength": 1000, "pattern": "^https?://.+" },
+        "videoUrl": { "type": "string", "maxLength": 1000 },
+        "price": { "type": "string", "maxLength": 60 },
+        "category": { "type": "string", "maxLength": 60 },
+        "inStock": { "type": "boolean" },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "title", "description", "imageUrl", "inStock", "createdAt"]
+    },
+    "StoreOrder": {
+      "title": "Store Order",
+      "description": "Customer order placed by a registered user containing phone number and short note.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "itemTitle": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "itemImageUrl": { "type": "string", "maxLength": 1000 },
+        "itemPrice": { "type": "string", "maxLength": 60 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "userName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "userEmail": { "type": "string", "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 25 },
+        "note": { "type": "string", "maxLength": 500 },
+        "status": { "type": "string", "enum": ["pending", "contacted", "completed", "cancelled"] },
+        "createdAt": { "type": "string", "maxLength": 64 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["id", "itemId", "itemTitle", "userId", "userName", "phone", "status", "createdAt"]
+    },
+    "AdminMember": {
+      "title": "Admin Member",
+      "description": "Trusted admin UID document granting admin permissions.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["email"]
     }
   },
   "firestore": {
@@ -81,6 +178,30 @@
     "/notifications/{notifId}": {
       "schema": "Notification",
       "description": "Broadcast and targeted push notifications from BMW Cinema admin"
+    },
+    "/settings/{settingId}": {
+      "schema": "MediaSetting",
+      "description": "Dynamic app configuration managed by admin"
+    },
+    "/adult_videos/{videoId}": {
+      "schema": "AdultVideo",
+      "description": "Custom exclusive videos displayed on App Premium"
+    },
+    "/premium_apps/{appId}": {
+      "schema": "PremiumApp",
+      "description": "Published premium apps displayed on App Premium"
+    },
+    "/store_items/{itemId}": {
+      "schema": "StoreItem",
+      "description": "Store products published by admin inside App Premium"
+    },
+    "/store_orders/{orderId}": {
+      "schema": "StoreOrder",
+      "description": "Customer orders placed by registered users (PII protected to owner & admin)"
+    },
+    "/admins/{adminUid}": {
+      "schema": "AdminMember",
+      "description": "Trusted admin RBAC lookup documents"
     }
   }
 }

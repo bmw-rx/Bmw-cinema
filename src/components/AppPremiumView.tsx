@@ -22,7 +22,17 @@ import {
   ArrowDownToLine,
   Info,
   ShieldCheck,
+  ShoppingBag,
+  Video,
+  X,
+  Phone,
+  FileText,
+  Package,
+  LogIn,
+  Clock,
+  AlertCircle,
 } from 'lucide-react';
+import { User } from 'firebase/auth';
 import {
   PremiumAppItem,
   getPremiumApps,
@@ -33,9 +43,40 @@ import {
   fetchAdultVideos,
   incrementAdultVideoViews,
 } from '../services/adultService';
+import {
+  StoreItem,
+  StoreOrder,
+  STORE_ORDER_STATUS_LABELS,
+  getStoreItems,
+  placeStoreOrder,
+  getMyStoreOrders,
+  getVideoEmbedInfo,
+} from '../services/storeService';
+import { loginWithGoogle, subscribeToAuth } from '../services/auth';
 
 export const AppPremiumView: React.FC = () => {
-  const [activeSection, setActiveSection] = useState<'all' | 'apps' | 'videos'>('all');
+  const [activeSection, setActiveSection] = useState<'all' | 'apps' | 'videos' | 'store'>('all');
+
+  // Auth State
+  const [currentUser, setCurrentUser] = useState<User | null>(null);
+  const [authLoading, setAuthLoading] = useState(false);
+
+  // Store State
+  const [storeItems, setStoreItems] = useState<StoreItem[]>([]);
+  const [loadingStore, setLoadingStore] = useState(true);
+  const [storeSearch, setStoreSearch] = useState('');
+  const [storeCategoryFilter, setStoreCategoryFilter] = useState('all');
+  const [previewStoreVideoItem, setPreviewStoreVideoItem] = useState<StoreItem | null>(null);
+  const [orderItem, setOrderItem] = useState<StoreItem | null>(null);
+  const [orderPhone, setOrderPhone] = useState('');
+  const [orderNote, setOrderNote] = useState('');
+  const [orderName, setOrderName] = useState('');
+  const [submittingOrder, setSubmittingOrder] = useState(false);
+  const [orderError, setOrderError] = useState<string | null>(null);
+  const [orderSuccess, setOrderSuccess] = useState<string | null>(null);
+  const [showMyOrders, setShowMyOrders] = useState(false);
+  const [myOrders, setMyOrders] = useState<StoreOrder[]>([]);
+  const [loadingMyOrders, setLoadingMyOrders] = useState(false);
 
   // Apps State
   const [apps, setApps] = useState<PremiumAppItem[]>([]);
@@ -101,13 +142,62 @@ export const AppPremiumView: React.FC = () => {
     return [] as AdultVideoItem[];
   };
 
+  // Load Store Items
+  const loadStoreItems = async () => {
+    setLoadingStore(true);
+    try {
+      const list = await getStoreItems();
+      setStoreItems(list);
+    } catch (e) {
+      console.error('Error fetching store items:', e);
+    } finally {
+      setLoadingStore(false);
+    }
+  };
+
+  // Load Current User's Store Orders
+  const loadMyOrders = async (uid: string) => {
+    if (!uid) {
+      setMyOrders([]);
+      return;
+    }
+    setLoadingMyOrders(true);
+    try {
+      const list = await getMyStoreOrders(uid);
+      setMyOrders(list);
+    } catch (e) {
+      console.error('Error fetching my orders:', e);
+    } finally {
+      setLoadingMyOrders(false);
+    }
+  };
+
+  useEffect(() => {
+    const unsub = subscribeToAuth((user) => {
+      setCurrentUser(user);
+      if (user) {
+        setOrderName((prev) => prev || user.displayName || user.email?.split('@')[0] || '');
+      } else {
+        setMyOrders([]);
+        setShowMyOrders(false);
+      }
+    });
+    return () => unsub();
+  }, []);
+
   useEffect(() => {
     loadApps();
+    loadStoreItems();
 
     const params = new URLSearchParams(window.location.search);
     const videoParam = params.get('v') || params.get('video');
     const epParam = params.get('ep');
     const appParam = params.get('app') || params.get('appId');
+    const tabParam = params.get('tab') || params.get('category');
+
+    if (tabParam === 'store') {
+      setActiveSection('store');
+    }
 
     loadVideos().then((loadedVideos) => {
       if (videoParam) {
@@ -126,6 +216,82 @@ export const AppPremiumView: React.FC = () => {
       }
     });
   }, []);
+
+  // Store Categories & Filtering
+  const storeCategories = Array.from(
+    new Set(storeItems.map((i) => i.category || 'General').filter(Boolean))
+  );
+  const filteredStoreItems = storeItems.filter((item) => {
+    const matchesCat =
+      storeCategoryFilter === 'all' || (item.category || 'General') === storeCategoryFilter;
+    if (!matchesCat) return false;
+    if (!storeSearch.trim()) return true;
+    const q = storeSearch.toLowerCase();
+    return (
+      item.title.toLowerCase().includes(q) ||
+      item.description.toLowerCase().includes(q) ||
+      (item.category && item.category.toLowerCase().includes(q)) ||
+      (item.price && item.price.toLowerCase().includes(q))
+    );
+  });
+
+  const handleOpenOrderModal = (item: StoreItem) => {
+    setOrderItem(item);
+    setOrderError(null);
+    setOrderSuccess(null);
+    setOrderNote('');
+    if (currentUser && !orderName) {
+      setOrderName(currentUser.displayName || currentUser.email?.split('@')[0] || '');
+    }
+  };
+
+  const handleQuickGoogleSignIn = async () => {
+    setAuthLoading(true);
+    setOrderError(null);
+    try {
+      await loginWithGoogle();
+    } catch (err: any) {
+      setOrderError(err?.message || 'Imeshindwa kuingia kwa Google. Jaribu tena.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleSubmitOrder = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!orderItem) return;
+    if (!currentUser) {
+      setOrderError('Tafadhali jisajili au ingia kwenye akaunti yako kwanza.');
+      return;
+    }
+
+    setSubmittingOrder(true);
+    setOrderError(null);
+    setOrderSuccess(null);
+    try {
+      const created = await placeStoreOrder({
+        item: orderItem,
+        phone: orderPhone,
+        note: orderNote,
+        customerName: orderName,
+      });
+      setOrderSuccess(`Oda yako ya "${created.itemTitle}" imetumwa! Admin atawasiliana nawe kupitia ${created.phone}.`);
+      setShareToast(`Oda imepokelewa: ${created.itemTitle}`);
+      setTimeout(() => setShareToast(null), 4000);
+      setOrderNote('');
+      if (currentUser) {
+        loadMyOrders(currentUser.uid);
+      }
+      setTimeout(() => {
+        setOrderItem(null);
+        setOrderSuccess(null);
+      }, 1800);
+    } catch (err: any) {
+      setOrderError(err?.message || 'Imeshindwa kutuma oda. Tafadhali jaribu tena.');
+    } finally {
+      setSubmittingOrder(false);
+    }
+  };
 
   // Filtered Apps
   const filteredApps = apps.filter((app) => {
@@ -370,6 +536,22 @@ export const AppPremiumView: React.FC = () => {
           >
             <Film className="w-3.5 h-3.5" />
             <span>Videos ({videos.length})</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSection('store');
+              loadStoreItems();
+            }}
+            className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold uppercase tracking-wider transition-all cursor-pointer ${
+              activeSection === 'store'
+                ? 'bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] text-black shadow-lg shadow-[#ff6b35]/20'
+                : 'text-gray-400 hover:text-white hover:bg-zinc-800/60'
+            }`}
+          >
+            <ShoppingBag className="w-3.5 h-3.5" />
+            <span>Store ({storeItems.length})</span>
           </button>
         </div>
       </div>
@@ -920,6 +1102,521 @@ export const AppPremiumView: React.FC = () => {
               ))}
             </div>
           )}
+        </div>
+      )}
+
+      {/* SECTION 3: STORE */}
+      {(activeSection === 'all' || activeSection === 'store') && (
+        <div className="space-y-6 pt-2">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-zinc-800/80 pb-3">
+            <div className="flex items-center gap-2">
+              <ShoppingBag className="w-5 h-5 text-[#ff6b35]" />
+              <h2 className="text-lg sm:text-xl font-black text-white tracking-tight">
+                Store
+              </h2>
+              <span className="px-2 py-0.5 rounded-md bg-zinc-800 text-xs font-bold text-[#ff6b35]">
+                {filteredStoreItems.length}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {currentUser ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const next = !showMyOrders;
+                    setShowMyOrders(next);
+                    if (next) loadMyOrders(currentUser.uid);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition cursor-pointer border ${
+                    showMyOrders
+                      ? 'bg-[#ff6b35] text-black border-[#ff6b35]'
+                      : 'bg-zinc-900 hover:bg-zinc-800 text-gray-200 border-zinc-700/80'
+                  }`}
+                >
+                  <Package className="w-3.5 h-3.5" />
+                  <span>Oda Zangu {myOrders.length > 0 ? `(${myOrders.length})` : ''}</span>
+                </button>
+              ) : (
+                <a
+                  href="/auth.html"
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-[#ff6b35] hover:text-black text-gray-200 text-xs font-bold border border-zinc-700/80 transition"
+                >
+                  <LogIn className="w-3.5 h-3.5" />
+                  <span>Ingia / Jisajili Kuagiza</span>
+                </a>
+              )}
+            </div>
+          </div>
+
+          {/* My Orders Panel */}
+          {showMyOrders && currentUser && (
+            <div className="bg-[#141416] border border-[#ff6b35]/30 rounded-2xl p-4 sm:p-5 space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-black text-white flex items-center gap-2">
+                  <Package className="w-4 h-4 text-[#ff6b35]" />
+                  <span>Oda Zangu</span>
+                </h3>
+                <button
+                  type="button"
+                  onClick={() => loadMyOrders(currentUser.uid)}
+                  className="p-1.5 rounded-lg bg-zinc-800 hover:bg-zinc-700 text-gray-300 transition cursor-pointer"
+                  title="Sasisha Oda"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${loadingMyOrders ? 'animate-spin' : ''}`} />
+                </button>
+              </div>
+
+              {loadingMyOrders ? (
+                <div className="py-6 text-center text-xs text-gray-400">Inapakia oda zako...</div>
+              ) : myOrders.length === 0 ? (
+                <div className="py-6 text-center text-xs text-gray-400">
+                  Hujafanya oda yoyote bado. Chagua bidhaa hapa chini uanze kuagiza.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                  {myOrders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="flex items-start gap-3 p-3 rounded-xl bg-[#0d0d0d] border border-zinc-800"
+                    >
+                      {ord.itemImageUrl && (
+                        <img
+                          src={ord.itemImageUrl}
+                          alt={ord.itemTitle}
+                          className="w-12 h-12 rounded-lg object-cover bg-zinc-900 shrink-0"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-bold text-white truncate">{ord.itemTitle}</span>
+                          <span
+                            className={`text-[10px] font-bold px-2 py-0.5 rounded-md shrink-0 ${
+                              ord.status === 'completed'
+                                ? 'bg-emerald-500/15 text-emerald-400'
+                                : ord.status === 'contacted'
+                                ? 'bg-blue-500/15 text-blue-400'
+                                : ord.status === 'cancelled'
+                                ? 'bg-red-500/15 text-red-400'
+                                : 'bg-amber-500/15 text-amber-400'
+                            }`}
+                          >
+                            {STORE_ORDER_STATUS_LABELS[ord.status] || ord.status}
+                          </span>
+                        </div>
+                        <div className="text-[11px] text-gray-400 flex items-center gap-2 flex-wrap">
+                          <span className="font-mono">{ord.phone}</span>
+                          {ord.itemPrice && <span className="text-[#ff6b35] font-semibold">{ord.itemPrice}</span>}
+                        </div>
+                        {ord.note && <p className="text-[11px] text-gray-400 line-clamp-2">{ord.note}</p>}
+                        <div className="text-[10px] text-gray-500 flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          <span>{new Date(ord.createdAt).toLocaleString()}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Store Search & Filter Bar */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 bg-[#141416] border border-zinc-800 rounded-2xl p-4">
+            <div className="relative w-full sm:w-96">
+              <Search className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-gray-400" />
+              <input
+                type="text"
+                value={storeSearch}
+                onChange={(e) => setStoreSearch(e.target.value)}
+                placeholder="Tafuta bidhaa kwenye store..."
+                className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl pl-10 pr-4 py-2 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35]"
+              />
+            </div>
+
+            <div className="flex items-center gap-2 flex-wrap justify-between sm:justify-end">
+              {storeCategories.length > 0 && (
+                <select
+                  value={storeCategoryFilter}
+                  onChange={(e) => setStoreCategoryFilter(e.target.value)}
+                  className="bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3 py-2 text-xs text-gray-200 focus:outline-none focus:border-[#ff6b35]"
+                >
+                  <option value="all">Kategoria Zote</option>
+                  {storeCategories.map((cat) => (
+                    <option key={cat} value={cat}>
+                      {cat}
+                    </option>
+                  ))}
+                </select>
+              )}
+
+              <button
+                type="button"
+                onClick={loadStoreItems}
+                className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-300 hover:text-white transition cursor-pointer"
+                title="Sasisha Store"
+              >
+                <RefreshCw className={`w-4 h-4 ${loadingStore ? 'animate-spin' : ''}`} />
+              </button>
+            </div>
+          </div>
+
+          {/* Store Product Grid */}
+          {loadingStore ? (
+            <div className="py-20 flex flex-col items-center justify-center text-center">
+              <div className="w-10 h-10 border-4 border-[#ff6b35] border-t-transparent rounded-full animate-spin mb-3" />
+              <p className="text-xs text-gray-400 font-medium">Inapakia bidhaa za Store...</p>
+            </div>
+          ) : filteredStoreItems.length === 0 ? (
+            <div className="py-20 text-center bg-[#141416] border border-zinc-800 rounded-3xl p-8">
+              <ShoppingBag className="w-12 h-12 text-zinc-600 mx-auto mb-3" />
+              <h3 className="text-base font-bold text-white">Hakuna Bidhaa Kwa Sasa</h3>
+              <p className="text-xs text-gray-400 mt-1 max-w-sm mx-auto">
+                Bidhaa mpya zikiongezwa na Admin zitaonekana hapa moja kwa moja.
+              </p>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+              {filteredStoreItems.map((item) => (
+                <div
+                  key={item.id}
+                  className="bg-[#141416] border border-zinc-800 hover:border-[#ff6b35]/60 rounded-3xl overflow-hidden transition-all duration-300 hover:shadow-2xl hover:shadow-[#ff6b35]/10 flex flex-col group"
+                >
+                  {/* Product Image */}
+                  <div className="relative aspect-[4/3] w-full bg-zinc-950 overflow-hidden">
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      loading="lazy"
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                      onError={(e) => {
+                        (e.target as HTMLElement).style.display = 'none';
+                      }}
+                    />
+
+                    {/* Top-left Category & Stock */}
+                    <div className="absolute top-3 left-3 flex items-center gap-1.5 flex-wrap">
+                      {item.category && (
+                        <span className="px-2 py-0.5 rounded-md bg-black/75 backdrop-blur-md text-[10px] font-bold uppercase tracking-wider text-gray-200 border border-white/10">
+                          {item.category}
+                        </span>
+                      )}
+                      {!item.inStock && (
+                        <span className="px-2 py-0.5 rounded-md bg-red-600/90 text-[10px] font-black uppercase text-white">
+                          Imeisha
+                        </span>
+                      )}
+                    </div>
+
+                    {/* Optional Video Preview Button */}
+                    {item.videoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setPreviewStoreVideoItem(item)}
+                        className="absolute bottom-3 right-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-black/80 hover:bg-[#ff6b35] text-white hover:text-black text-[11px] font-bold backdrop-blur-md border border-white/15 transition cursor-pointer shadow-lg"
+                      >
+                        <Video className="w-3.5 h-3.5" />
+                        <span>Video</span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Product Info */}
+                  <div className="p-5 flex flex-col flex-1 justify-between gap-4">
+                    <div className="space-y-2">
+                      <div className="flex items-start justify-between gap-3">
+                        <h3 className="text-base font-black text-white group-hover:text-[#ff6b35] transition-colors line-clamp-2">
+                          {item.title}
+                        </h3>
+                        {item.price && (
+                          <span className="text-sm font-black text-[#ff6b35] shrink-0">
+                            {item.price}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-gray-300 leading-relaxed line-clamp-3">
+                        {item.description}
+                      </p>
+                    </div>
+
+                    <div className="pt-4 border-t border-zinc-800/80 flex items-center justify-between gap-2">
+                      {item.videoUrl ? (
+                        <button
+                          type="button"
+                          onClick={() => setPreviewStoreVideoItem(item)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 text-xs font-bold transition cursor-pointer border border-zinc-700/60"
+                        >
+                          <Play className="w-3.5 h-3.5 text-[#ff6b35]" />
+                          <span>Tazama</span>
+                        </button>
+                      ) : (
+                        <span className="text-[11px] font-semibold text-emerald-400">
+                          {item.inStock ? 'Inapatikana' : 'Haipo'}
+                        </span>
+                      )}
+
+                      <button
+                        type="button"
+                        disabled={!item.inStock}
+                        onClick={() => handleOpenOrderModal(item)}
+                        className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] hover:from-[#e55a2b] hover:to-[#ff6b35] text-black font-black text-xs uppercase tracking-wider shadow-lg shadow-[#ff6b35]/20 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex-1 sm:flex-none"
+                      >
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>{item.inStock ? 'Agiza Sasa' : 'Imeisha'}</span>
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* STORE SHORT VIDEO PREVIEW MODAL */}
+      {previewStoreVideoItem && (() => {
+        const embed = getVideoEmbedInfo(previewStoreVideoItem.videoUrl);
+        return (
+          <div
+            className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setPreviewStoreVideoItem(null)}
+          >
+            <div
+              className="w-full max-w-3xl bg-[#141416] border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-zinc-800">
+                <div className="min-w-0">
+                  <h3 className="text-sm sm:text-base font-black text-white truncate">
+                    {previewStoreVideoItem.title}
+                  </h3>
+                  {previewStoreVideoItem.price && (
+                    <span className="text-xs font-bold text-[#ff6b35]">
+                      {previewStoreVideoItem.price}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPreviewStoreVideoItem(null)}
+                  className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-300 hover:text-white transition cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="aspect-video w-full bg-black">
+                {embed.kind === 'iframe' ? (
+                  <iframe
+                    src={embed.src}
+                    title={previewStoreVideoItem.title}
+                    className="w-full h-full"
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                    allowFullScreen
+                  />
+                ) : embed.kind === 'direct' ? (
+                  <video
+                    src={embed.src}
+                    poster={previewStoreVideoItem.imageUrl}
+                    controls
+                    autoPlay
+                    playsInline
+                    className="w-full h-full object-contain"
+                  />
+                ) : (
+                  <div className="w-full h-full flex items-center justify-center text-xs text-gray-400">
+                    Link ya video haifai.
+                  </div>
+                )}
+              </div>
+
+              <div className="px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <p className="text-xs text-gray-300 line-clamp-2 flex-1">
+                  {previewStoreVideoItem.description}
+                </p>
+                <div className="flex items-center gap-2 shrink-0">
+                  <a
+                    href={previewStoreVideoItem.videoUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 text-xs font-bold"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Fungua</span>
+                  </a>
+                  {previewStoreVideoItem.inStock && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const target = previewStoreVideoItem;
+                        setPreviewStoreVideoItem(null);
+                        handleOpenOrderModal(target);
+                      }}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black text-xs font-black uppercase cursor-pointer"
+                    >
+                      <ShoppingBag className="w-3.5 h-3.5" />
+                      <span>Agiza Sasa</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* STORE ORDER MODAL */}
+      {orderItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setOrderItem(null)}
+        >
+          <div
+            className="w-full max-w-md bg-[#141416] border border-zinc-800 rounded-3xl overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-zinc-800">
+              <div className="flex items-center gap-2">
+                <ShoppingBag className="w-4 h-4 text-[#ff6b35]" />
+                <h3 className="text-sm sm:text-base font-black text-white">Agiza Bidhaa</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setOrderItem(null)}
+                className="p-2 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-300 hover:text-white transition cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-5 space-y-4">
+              {/* Product Summary */}
+              <div className="flex items-center gap-3 p-3 rounded-2xl bg-[#0c0c0e] border border-zinc-800">
+                <img
+                  src={orderItem.imageUrl}
+                  alt={orderItem.title}
+                  className="w-16 h-16 rounded-xl object-cover bg-zinc-900 shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <div className="text-sm font-bold text-white truncate">{orderItem.title}</div>
+                  {orderItem.price && (
+                    <div className="text-xs font-black text-[#ff6b35] mt-0.5">{orderItem.price}</div>
+                  )}
+                  <p className="text-[11px] text-gray-400 line-clamp-2 mt-0.5">{orderItem.description}</p>
+                </div>
+              </div>
+
+              {orderError && (
+                <div className="p-3 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-xs flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{orderError}</span>
+                </div>
+              )}
+
+              {orderSuccess && (
+                <div className="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs flex items-start gap-2">
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{orderSuccess}</span>
+                </div>
+              )}
+
+              {/* Gate: Must be registered/signed in */}
+              {!currentUser ? (
+                <div className="space-y-3 pt-1">
+                  <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 text-xs leading-relaxed">
+                    Ili kuagiza bidhaa hii na kumtumia Admin taarifa zako, tafadhali <strong>jisajili au ingia</strong> kwenye akaunti yako kwanza.
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={authLoading}
+                    onClick={handleQuickGoogleSignIn}
+                    className="w-full py-3 rounded-xl bg-white hover:bg-gray-100 text-black text-xs font-black transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-60"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>{authLoading ? 'Inaingia...' : 'Endelea na Google'}</span>
+                  </button>
+
+                  <a
+                    href="/auth.html"
+                    className="w-full py-3 rounded-xl bg-[#ff6b35] hover:bg-[#ff8354] text-black text-xs font-black uppercase tracking-wider transition flex items-center justify-center gap-2"
+                  >
+                    <LogIn className="w-4 h-4" />
+                    <span>Jisajili / Ingia kwa Email</span>
+                  </a>
+                </div>
+              ) : (
+                <form onSubmit={handleSubmitOrder} className="space-y-3.5">
+                  <div className="text-[11px] text-gray-400 bg-zinc-900/70 border border-zinc-800 rounded-xl px-3 py-2">
+                    Akaunti: <span className="text-white font-semibold">{currentUser.email || currentUser.displayName}</span>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1.5">
+                      Jina Lako
+                    </label>
+                    <input
+                      type="text"
+                      value={orderName}
+                      onChange={(e) => setOrderName(e.target.value)}
+                      placeholder="Mfano: Juma Hassan"
+                      maxLength={100}
+                      className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1.5 flex items-center gap-1.5">
+                      <Phone className="w-3.5 h-3.5 text-[#ff6b35]" />
+                      <span>Namba ya Simu (Lazima)</span>
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      value={orderPhone}
+                      onChange={(e) => setOrderPhone(e.target.value)}
+                      placeholder="Mfano: 0712345678 au +255712345678"
+                      maxLength={25}
+                      className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35]"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-bold text-gray-300 mb-1.5 flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-[#ff6b35]" />
+                      <span>Maelezo Mafupi</span>
+                    </label>
+                    <textarea
+                      rows={3}
+                      value={orderNote}
+                      onChange={(e) => setOrderNote(e.target.value)}
+                      placeholder="Andika maelezo mafupi (mfano: rangi, ukubwa, mahali ulipo au muda wa kuwasiliana)..."
+                      maxLength={500}
+                      className="w-full bg-[#0c0c0e] border border-zinc-700/80 rounded-xl px-3.5 py-2.5 text-xs sm:text-sm text-white placeholder-gray-500 focus:outline-none focus:border-[#ff6b35] resize-none"
+                    />
+                  </div>
+
+                  <button
+                    type="submit"
+                    disabled={submittingOrder}
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] hover:from-[#e55a2b] hover:to-[#ff6b35] text-black text-xs font-black uppercase tracking-wider shadow-lg shadow-[#ff6b35]/20 transition cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
+                  >
+                    {submittingOrder ? (
+                      <>
+                        <div className="w-4 h-4 border-2 border-black border-t-transparent rounded-full animate-spin" />
+                        <span>Inatuma Oda...</span>
+                      </>
+                    ) : (
+                      <>
+                        <ShoppingBag className="w-4 h-4" />
+                        <span>Tuma Oda</span>
+                      </>
+                    )}
+                  </button>
+                </form>
+              )}
+            </div>
+          </div>
         </div>
       )}
     </div>

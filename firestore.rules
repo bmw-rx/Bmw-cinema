@@ -3,6 +3,20 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // Default-deny global safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ----------------------------- Primitives -----------------------------
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
     function isSignedIn() {
       return request.auth != null;
     }
@@ -15,51 +29,322 @@ service cloud.firestore {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
-    // User profiles & referral lookups & admin management
+    function isAdmin() {
+      return isSignedIn() && (
+        (request.auth.token.email == 'sangabmw@gmail.com' && request.auth.token.email_verified == true) ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidOptionalString(data, key, maxLen) {
+      return !(key in data) || data[key] == null || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isValidHttpUrl(value, maxLen) {
+      return value is string && value.size() >= 8 && value.size() <= maxLen && value.matches('^https?://.+');
+    }
+
+    function isValidOptionalHttpUrl(data, key, maxLen) {
+      return !(key in data) || data[key] == null || data[key] == '' || isValidHttpUrl(data[key], maxLen);
+    }
+
+    // ------------------------ Validation Blueprints -----------------------
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'createdAt', 'referralCode']) &&
+        data.keys().hasOnly([
+          'uid',
+          'email',
+          'displayName',
+          'photoURL',
+          'createdAt',
+          'lastLoginAt',
+          'lastUpdatedPreferences',
+          'referralCode',
+          'referredBy',
+          'referralCount',
+          'referralPoints',
+          'vipStatus',
+          'notificationsEnabled',
+          'emailNotificationsEnabled'
+        ]) &&
+        data.uid is string && data.uid == userId && data.uid.size() <= 128 &&
+        data.email is string && data.email.size() <= 160 &&
+        isValidOptionalString(data, 'displayName', 100) &&
+        isValidOptionalString(data, 'photoURL', 1000) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isValidOptionalString(data, 'lastLoginAt', 64) &&
+        isValidOptionalString(data, 'lastUpdatedPreferences', 64) &&
+        data.referralCode is string && data.referralCode.size() <= 32 &&
+        isValidOptionalString(data, 'referredBy', 32) &&
+        (!('referralCount' in data) || (data.referralCount is number && data.referralCount >= 0)) &&
+        (!('referralPoints' in data) || (data.referralPoints is number && data.referralPoints >= 0)) &&
+        (!('vipStatus' in data) || data.vipStatus in ['free', 'silver', 'gold', 'vip']) &&
+        (!('notificationsEnabled' in data) || data.notificationsEnabled is bool) &&
+        (!('emailNotificationsEnabled' in data) || data.emailNotificationsEnabled is bool);
+    }
+
+    function isValidBookmark(data) {
+      return data.keys().hasAll(['movieId', 'title', 'addedAt']) &&
+        data.keys().hasOnly(['movieId', 'title', 'posterPath', 'rating', 'year', 'addedAt']) &&
+        data.movieId is string && data.movieId.size() > 0 && data.movieId.size() <= 64 &&
+        data.title is string && data.title.size() <= 200 &&
+        isValidOptionalString(data, 'posterPath', 1000) &&
+        (!('rating' in data) || data.rating is number) &&
+        isValidOptionalString(data, 'year', 16) &&
+        data.addedAt is string && data.addedAt.size() <= 64;
+    }
+
+    function isValidReferralLog(data) {
+      return data.keys().hasAll(['refereeUid', 'createdAt']) &&
+        data.keys().hasOnly(['refereeUid', 'refereeName', 'rewardPoints', 'createdAt']) &&
+        data.refereeUid is string && data.refereeUid.size() <= 128 &&
+        isValidOptionalString(data, 'refereeName', 100) &&
+        (!('rewardPoints' in data) || data.rewardPoints is number) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['title', 'message', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'message', 'type', 'target', 'targetEmail', 'linkUrl', 'createdAt', 'sentBy', 'readBy']) &&
+        isValidOptionalString(data, 'id', 128) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+        data.message is string && data.message.size() > 0 && data.message.size() <= 1500 &&
+        (!('type' in data) || data.type in ['movie', 'match', 'reward', 'urgent', 'general']) &&
+        (!('target' in data) || data.target in ['all', 'specific']) &&
+        isValidOptionalString(data, 'targetEmail', 160) &&
+        isValidOptionalString(data, 'linkUrl', 1000) &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isValidOptionalString(data, 'sentBy', 160) &&
+        (!('readBy' in data) || (data.readBy is list && data.readBy.size() <= 500));
+    }
+
+    function isValidMediaSetting(data) {
+      return data.keys().hasOnly(['adultEndpoint', 'updatedAt']) &&
+        isValidOptionalString(data, 'adultEndpoint', 500) &&
+        isValidOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidAdultVideo(data) {
+      return data.keys().hasAll(['title', 'downloadUrl', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'thumbnail', 'downloadUrl', 'rawUrl', 'duration', 'quality', 'views', 'isCustom', 'episodes', 'createdAt']) &&
+        isValidOptionalString(data, 'id', 128) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 200 &&
+        isValidOptionalString(data, 'thumbnail', 1000) &&
+        data.downloadUrl is string && data.downloadUrl.size() > 0 && data.downloadUrl.size() <= 1000 &&
+        isValidOptionalString(data, 'rawUrl', 1000) &&
+        isValidOptionalString(data, 'duration', 32) &&
+        isValidOptionalString(data, 'quality', 64) &&
+        (!('views' in data) || (data.views is number && data.views >= 0)) &&
+        (!('isCustom' in data) || data.isCustom is bool) &&
+        (!('episodes' in data) || (data.episodes is list && data.episodes.size() <= 25)) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidPremiumApp(data) {
+      return data.keys().hasAll(['name', 'downloadUrl', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'name', 'icon', 'description', 'downloadUrl', 'version', 'category', 'size', 'badge', 'downloadsCount', 'createdAt']) &&
+        isValidOptionalString(data, 'id', 128) &&
+        data.name is string && data.name.size() > 0 && data.name.size() <= 120 &&
+        isValidOptionalString(data, 'icon', 1000) &&
+        isValidOptionalString(data, 'description', 1000) &&
+        data.downloadUrl is string && data.downloadUrl.size() > 0 && data.downloadUrl.size() <= 1000 &&
+        isValidOptionalString(data, 'version', 64) &&
+        isValidOptionalString(data, 'category', 64) &&
+        isValidOptionalString(data, 'size', 32) &&
+        isValidOptionalString(data, 'badge', 64) &&
+        (!('downloadsCount' in data) || (data.downloadsCount is number && data.downloadsCount >= 0)) &&
+        data.createdAt is string && data.createdAt.size() <= 64;
+    }
+
+    function isValidStoreItem(data, itemId) {
+      return data.keys().hasAll(['id', 'title', 'description', 'imageUrl', 'inStock', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'title', 'description', 'imageUrl', 'videoUrl', 'price', 'category', 'inStock', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == itemId && isValidId(data.id) &&
+        data.title is string && data.title.size() > 0 && data.title.size() <= 120 &&
+        data.description is string && data.description.size() > 0 && data.description.size() <= 1000 &&
+        isValidHttpUrl(data.imageUrl, 1000) &&
+        isValidOptionalHttpUrl(data, 'videoUrl', 1000) &&
+        isValidOptionalString(data, 'price', 60) &&
+        isValidOptionalString(data, 'category', 60) &&
+        data.inStock is bool &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isValidOptionalString(data, 'updatedAt', 64);
+    }
+
+    function isValidStoreOrder(data, orderId) {
+      return data.keys().hasAll(['id', 'itemId', 'itemTitle', 'userId', 'userName', 'phone', 'status', 'createdAt']) &&
+        data.keys().hasOnly(['id', 'itemId', 'itemTitle', 'itemImageUrl', 'itemPrice', 'userId', 'userName', 'userEmail', 'phone', 'note', 'status', 'createdAt', 'updatedAt']) &&
+        data.id is string && data.id == orderId && isValidId(data.id) &&
+        data.itemId is string && isValidId(data.itemId) &&
+        data.itemTitle is string && data.itemTitle.size() > 0 && data.itemTitle.size() <= 120 &&
+        isValidOptionalString(data, 'itemImageUrl', 1000) &&
+        isValidOptionalString(data, 'itemPrice', 60) &&
+        data.userId is string && data.userId.size() > 0 && data.userId.size() <= 128 &&
+        data.userName is string && data.userName.size() > 0 && data.userName.size() <= 100 &&
+        isValidOptionalString(data, 'userEmail', 160) &&
+        data.phone is string && data.phone.size() >= 7 && data.phone.size() <= 25 &&
+        isValidOptionalString(data, 'note', 500) &&
+        data.status in ['pending', 'contacted', 'completed', 'cancelled'] &&
+        data.createdAt is string && data.createdAt.size() <= 64 &&
+        isValidOptionalString(data, 'updatedAt', 64);
+    }
+
+    // ----------------------------- Collections ----------------------------
+
+    // Health check document (read-only)
+    match /test/{docId} {
+      allow get: if docId == 'connection';
+      allow list, write: if false;
+    }
+
+    // Trusted admin lookup documents
+    match /admins/{adminUid} {
+      allow get: if isValidId(adminUid) && (isOwner(adminUid) || isAdmin());
+      allow list, write: if false;
+    }
+
+    // User profiles (PII isolated to owner and admin)
     match /users/{userId} {
-      // Allow reading user profiles (needed for referral validation and admin panel overview)
-      allow read: if true;
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
 
-      // Allow creating user profiles
-      allow create: if isOwner(userId) || isSignedIn() || true;
+      allow create: if isValidId(userId) &&
+        isOwner(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        (!('referralCount' in incoming()) || incoming().referralCount == 0) &&
+        (!('referralPoints' in incoming()) || incoming().referralPoints <= 50) &&
+        (!('vipStatus' in incoming()) || incoming().vipStatus == 'free');
 
-      // Allow updates (for referrals, reward points, and notification settings)
-      allow update: if true;
+      allow update: if isValidId(userId) &&
+        isValidUserProfile(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt && (
+          isAdmin() ||
+          (isOwner(userId) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName',
+              'photoURL',
+              'lastLoginAt',
+              'lastUpdatedPreferences',
+              'notificationsEnabled',
+              'emailNotificationsEnabled',
+              'referralCode'
+            ])
+          )
+        );
+
       allow delete: if false;
 
-      // User bookmarks subcollection
       match /bookmarks/{bookmarkId} {
-        allow read, write: if true;
+        allow get: if isValidId(userId) && isValidId(bookmarkId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create, update: if isValidId(userId) && isValidId(bookmarkId) &&
+          isOwner(userId) &&
+          isValidBookmark(incoming());
+        allow delete: if isValidId(userId) && isValidId(bookmarkId) && (isOwner(userId) || isAdmin());
       }
 
-      // User referral rewards subcollection
       match /referrals/{refId} {
-        allow read, write: if true;
+        allow get: if isValidId(userId) && isValidId(refId) && (isOwner(userId) || isAdmin());
+        allow list: if isValidId(userId) && (isOwner(userId) || isAdmin());
+        allow create: if isValidId(userId) && isValidId(refId) &&
+          isAdmin() &&
+          isValidReferralLog(incoming());
+        allow update, delete: if isValidId(userId) && isValidId(refId) && isAdmin();
       }
     }
 
-    // Notifications broadcast & targeted push system
+    // Notifications (public broadcasts, targeted only to matching user or admin)
     match /notifications/{notifId} {
-      allow read: if true;
-      allow write: if true;
+      allow get: if isValidId(notifId) && (
+        isAdmin() ||
+        existing().target == 'all' ||
+        (isSignedIn() && existing().targetEmail == request.auth.token.email)
+      );
+      allow list: if isAdmin() ||
+        existing().target == 'all' ||
+        (isSignedIn() && existing().targetEmail == request.auth.token.email);
+
+      allow create: if isValidId(notifId) && isAdmin() && isValidNotification(incoming());
+      allow update: if isValidId(notifId) && isAdmin() && isValidNotification(incoming()) &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(notifId) && isAdmin();
     }
 
-    // App configuration & dynamic media endpoints
+    // Application configuration (admin-managed, public read for media_config)
     match /settings/{settingId} {
-      allow read: if true;
-      allow write: if true;
+      allow get: if isValidId(settingId) && (settingId == 'media_config' || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if isValidId(settingId) && isAdmin() && isValidMediaSetting(incoming());
+      allow delete: if isValidId(settingId) && isAdmin();
     }
 
-    // Custom adult videos & view tracking
+    // Exclusive Videos (public catalog, admin-managed, atomic view counter)
     match /adult_videos/{videoId} {
-      allow read: if true;
-      allow write: if true;
+      allow get: if isValidId(videoId);
+      allow list: if true;
+      allow create: if isValidId(videoId) && isAdmin() && isValidAdultVideo(incoming());
+      allow update: if isValidId(videoId) && isValidAdultVideo(incoming()) && (
+        isAdmin() ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['views']) &&
+          incoming().views is number &&
+          ((!('views' in existing()) && incoming().views == 1) ||
+            (existing().views is number && incoming().views == existing().views + 1)))
+      );
+      allow delete: if isValidId(videoId) && isAdmin();
     }
 
-    // Premium Apps collection & download tracking
+    // Premium Apps (public catalog, admin-managed, atomic download counter)
     match /premium_apps/{appId} {
-      allow read: if true;
-      allow write: if true;
+      allow get: if isValidId(appId);
+      allow list: if true;
+      allow create: if isValidId(appId) && isAdmin() && isValidPremiumApp(incoming());
+      allow update: if isValidId(appId) && isValidPremiumApp(incoming()) && (
+        isAdmin() ||
+        (incoming().diff(existing()).affectedKeys().hasOnly(['downloadsCount']) &&
+          incoming().downloadsCount is number &&
+          ((!('downloadsCount' in existing()) && incoming().downloadsCount == 1) ||
+            (existing().downloadsCount is number && incoming().downloadsCount == existing().downloadsCount + 1)))
+      );
+      allow delete: if isValidId(appId) && isAdmin();
+    }
+
+    // App Premium Store Products (public catalog, admin writes only)
+    match /store_items/{itemId} {
+      allow get: if isValidId(itemId);
+      allow list: if true;
+      allow create: if isValidId(itemId) && isAdmin() && isValidStoreItem(incoming(), itemId);
+      allow update: if isValidId(itemId) && isAdmin() &&
+        isValidStoreItem(incoming(), itemId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt;
+      allow delete: if isValidId(itemId) && isAdmin();
+    }
+
+    // App Premium Store Orders (PII: owner & admin only; authenticated create only)
+    match /store_orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() || (isSignedIn() && existing().userId == request.auth.uid)
+      );
+      allow list: if isAdmin() || (isSignedIn() && existing().userId == request.auth.uid);
+
+      allow create: if isValidId(orderId) &&
+        isSignedIn() &&
+        isValidStoreOrder(incoming(), orderId) &&
+        incoming().userId == request.auth.uid &&
+        incoming().status == 'pending' &&
+        exists(/databases/$(database)/documents/store_items/$(incoming().itemId));
+
+      allow update: if isValidId(orderId) &&
+        isAdmin() &&
+        isValidStoreOrder(incoming(), orderId) &&
+        incoming().id == existing().id &&
+        incoming().userId == existing().userId &&
+        incoming().itemId == existing().itemId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
+
+      allow delete: if isValidId(orderId) && isAdmin();
     }
   }
 }

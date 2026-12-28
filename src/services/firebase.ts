@@ -56,12 +56,10 @@ export function handleFirestoreError(error: unknown, operationType: OperationTyp
 // Test initial connection as required by Firebase integration
 export async function testFirebaseConnection() {
   try {
-    if (auth.currentUser) {
-      await getDocFromServer(doc(db, 'users', auth.currentUser.uid));
-    }
+    await getDocFromServer(doc(db, 'test', 'connection'));
   } catch (error) {
     if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.warn('Firebase connection check: Client currently appears offline.');
+      console.error('Please check your Firebase configuration: client is offline.');
     }
   }
 }
