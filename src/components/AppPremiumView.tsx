@@ -52,7 +52,7 @@ import {
   getMyStoreOrders,
   getVideoEmbedInfo,
 } from '../services/storeService';
-import { loginWithGoogle, subscribeToAuth } from '../services/auth';
+import { loginWithGoogle, subscribeToAuth, formatAuthError } from '../services/auth';
 
 export const AppPremiumView: React.FC = () => {
   const [activeSection, setActiveSection] = useState<'all' | 'apps' | 'videos' | 'store'>('all');
@@ -250,8 +250,8 @@ export const AppPremiumView: React.FC = () => {
     setOrderError(null);
     try {
       await loginWithGoogle();
-    } catch (err: any) {
-      setOrderError(err?.message || 'Imeshindwa kuingia kwa Google. Jaribu tena.');
+    } catch (err: unknown) {
+      setOrderError(formatAuthError(err));
     } finally {
       setAuthLoading(false);
     }

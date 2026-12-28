@@ -49,7 +49,7 @@ import {
   CheckCircle,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
-import { UserProfileData, subscribeToAuth, loginWithGoogle, logOut } from '../services/auth';
+import { UserProfileData, subscribeToAuth, loginWithGoogle, logOut, formatAuthError } from '../services/auth';
 import {
   AppNotification,
   getAllRegisteredUsers,
@@ -283,8 +283,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
     setAdminAuthNotice(null);
     try {
       await loginWithGoogle();
-    } catch (err: any) {
-      setAdminAuthNotice(err?.message || 'Imeshindwa kuingia kwa Google.');
+    } catch (err: unknown) {
+      setAdminAuthNotice(formatAuthError(err));
     } finally {
       setAdminAuthBusy(false);
     }

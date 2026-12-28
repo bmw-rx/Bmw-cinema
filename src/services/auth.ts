@@ -237,6 +237,32 @@ export async function logOut(): Promise<void> {
 }
 
 /**
+ * Format Firebase Auth errors with actionable guidance (including current hostname for unauthorized domains)
+ */
+export function formatAuthError(err: unknown): string {
+  const code = (err as { code?: string })?.code || '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const combined = `${code} ${msg}`;
+
+  if (combined.includes('auth/unauthorized-domain')) {
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    return host
+      ? `Domain "${host}" haijaruhusiwa kwenye Firebase Authentication. Nenda Firebase Console → Authentication → Settings → Authorized domains kisha uiongeze "${host}", au ingia kwa Email na Nenosiri.`
+      : 'Domain hii haijaruhusiwa kwenye Firebase Authentication. Iongeze kwenye Firebase Console → Authentication → Settings → Authorized domains.';
+  }
+  if (combined.includes('auth/popup-closed-by-user')) {
+    return 'Dirisha la kuingia lilifungwa kabla ya kukamilika. Jaribu tena.';
+  }
+  if (combined.includes('auth/popup-blocked')) {
+    return 'Kivinjari kimezuia popup ya Google. Ruhusu popups kisha jaribu tena.';
+  }
+  if (combined.includes('auth/network-request-failed')) {
+    return 'Hakuna mtandao au ombi la mtandao limeshindwa. Kagua intaneti yako.';
+  }
+  return msg || 'Imeshindwa kuingia. Tafadhali jaribu tena.';
+}
+
+/**
  * Subscribe to Auth State Changes
  */
 export function subscribeToAuth(callback: (user: User | null) => void) {
