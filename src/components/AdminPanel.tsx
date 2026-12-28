@@ -137,6 +137,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
   const [addingStoreItem, setAddingStoreItem] = useState(false);
   const [previewStoreVideo, setPreviewStoreVideo] = useState<StoreItem | null>(null);
   const [copiedPhoneOrderId, setCopiedPhoneOrderId] = useState<string | null>(null);
+  const [copiedStoreItemId, setCopiedStoreItemId] = useState<string | null>(null);
 
   // Premium Apps state
   const [premiumApps, setPremiumApps] = useState<PremiumAppItem[]>([]);
@@ -415,6 +416,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
       setTimeout(() => setCopiedPhoneOrderId(null), 2000);
     } catch {
       // ignore
+    }
+  };
+
+  const handleShareStoreItemAdmin = async (item: StoreItem) => {
+    const shareUrl = `${window.location.origin}/adult.html?tab=store&item=${encodeURIComponent(item.id)}`;
+    const pricePart = item.price ? ` - ${item.price}` : '';
+    const shareData = {
+      title: `${item.title}${pricePart} | BMW CINEMA Store`,
+      text: `${item.title}${pricePart}\n${item.description || ''}\nAgiza sasa:`,
+      url: shareUrl,
+    };
+
+    if (navigator.share && (!navigator.canShare || navigator.canShare(shareData))) {
+      try {
+        await navigator.share(shareData);
+        setStoreActionNotice({ success: true, message: `Bidhaa "${item.title}" imeshirikiwa.` });
+        return;
+      } catch (e: any) {
+        if (e?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedStoreItemId(item.id);
+      setStoreActionNotice({ success: true, message: `Link ya "${item.title}" imenakiliwa: ${shareUrl}` });
+      setTimeout(() => setCopiedStoreItemId(null), 2500);
+    } catch {
+      setStoreActionNotice({ success: true, message: `Link: ${shareUrl}` });
     }
   };
 
@@ -3235,15 +3265,30 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                               {item.inStock ? 'Weka Imeisha' : 'Weka Ipo'}
                             </button>
 
-                            <button
-                              type="button"
-                              disabled={!isFirebaseAdmin}
-                              onClick={() => handleDeleteStoreItem(item)}
-                              className="p-1.5 rounded-lg bg-red-600/15 hover:bg-red-600 text-red-400 hover:text-white transition cursor-pointer disabled:opacity-40"
-                              title="Futa Bidhaa"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => handleShareStoreItemAdmin(item)}
+                                className="p-1.5 rounded-lg bg-zinc-800 hover:bg-[#ff6b35] text-gray-300 hover:text-black transition cursor-pointer"
+                                title="Share Bidhaa"
+                              >
+                                {copiedStoreItemId === item.id ? (
+                                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                ) : (
+                                  <Share2 className="w-3.5 h-3.5" />
+                                )}
+                              </button>
+
+                              <button
+                                type="button"
+                                disabled={!isFirebaseAdmin}
+                                onClick={() => handleDeleteStoreItem(item)}
+                                className="p-1.5 rounded-lg bg-red-600/15 hover:bg-red-600 text-red-400 hover:text-white transition cursor-pointer disabled:opacity-40"
+                                title="Futa Bidhaa"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
                           </div>
                         </div>
                       </div>

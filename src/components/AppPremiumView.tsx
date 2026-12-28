@@ -77,6 +77,8 @@ export const AppPremiumView: React.FC = () => {
   const [showMyOrders, setShowMyOrders] = useState(false);
   const [myOrders, setMyOrders] = useState<StoreOrder[]>([]);
   const [loadingMyOrders, setLoadingMyOrders] = useState(false);
+  const [copiedStoreItemId, setCopiedStoreItemId] = useState<string | null>(null);
+  const [highlightedStoreItemId, setHighlightedStoreItemId] = useState<string | null>(null);
 
   // Apps State
   const [apps, setApps] = useState<PremiumAppItem[]>([]);
@@ -187,17 +189,30 @@ export const AppPremiumView: React.FC = () => {
 
   useEffect(() => {
     loadApps();
-    loadStoreItems();
 
     const params = new URLSearchParams(window.location.search);
     const videoParam = params.get('v') || params.get('video');
     const epParam = params.get('ep');
     const appParam = params.get('app') || params.get('appId');
     const tabParam = params.get('tab') || params.get('category');
+    const itemParam = params.get('item') || params.get('itemId');
 
-    if (tabParam === 'store') {
+    if (tabParam === 'store' || itemParam) {
       setActiveSection('store');
     }
+
+    loadStoreItems().then(() => {
+      if (itemParam) {
+        setHighlightedStoreItemId(itemParam);
+        setTimeout(() => {
+          const el = document.getElementById(`store-item-${itemParam}`);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        }, 250);
+        setTimeout(() => setHighlightedStoreItemId(null), 5000);
+      }
+    });
 
     loadVideos().then((loadedVideos) => {
       if (videoParam) {
@@ -216,6 +231,41 @@ export const AppPremiumView: React.FC = () => {
       }
     });
   }, []);
+
+  // Share Store Product
+  const handleShareStoreItem = async (item: StoreItem) => {
+    const shareUrl = `${window.location.origin}/adult.html?tab=store&item=${encodeURIComponent(item.id)}`;
+    const pricePart = item.price ? ` - ${item.price}` : '';
+    const shareData = {
+      title: `${item.title}${pricePart} | BMW CINEMA Store`,
+      text: `${item.title}${pricePart}\n${item.description || ''}\nAgiza sasa kwenye BMW Cinema Store:`,
+      url: shareUrl,
+    };
+
+    if (navigator.share && (!navigator.canShare || navigator.canShare(shareData))) {
+      try {
+        await navigator.share(shareData);
+        setShareToast(`Bidhaa "${item.title}" imeshirikiwa!`);
+        setTimeout(() => setShareToast(null), 3000);
+        return;
+      } catch (e: any) {
+        if (e?.name === 'AbortError') return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(shareUrl);
+      setCopiedStoreItemId(item.id);
+      setShareToast(`Link ya "${item.title}" imenakiliwa! Share popote.`);
+      setTimeout(() => {
+        setCopiedStoreItemId(null);
+        setShareToast(null);
+      }, 3000);
+    } catch {
+      setShareToast(`Link: ${shareUrl}`);
+      setTimeout(() => setShareToast(null), 4000);
+    }
+  };
 
   // Store Categories & Filtering
   const storeCategories = Array.from(
@@ -1280,7 +1330,12 @@ export const AppPremiumView: React.FC = () => {
               {filteredStoreItems.map((item) => (
                 <div
                   key={item.id}
-                  className="bg-[#141416] border border-zinc-800 hover:border-[#ff6b35]/60 rounded-3xl overflow-hidden transition-all duration-300 hover:shadow-2xl hover:shadow-[#ff6b35]/10 flex flex-col group"
+                  id={`store-item-${item.id}`}
+                  className={`bg-[#141416] border rounded-3xl overflow-hidden transition-all duration-300 hover:shadow-2xl hover:shadow-[#ff6b35]/10 flex flex-col group ${
+                    highlightedStoreItemId === item.id
+                      ? 'border-[#ff6b35] ring-2 ring-[#ff6b35]/40'
+                      : 'border-zinc-800 hover:border-[#ff6b35]/60'
+                  }`}
                 >
                   {/* Product Image */}
                   <div className="relative aspect-[4/3] w-full bg-zinc-950 overflow-hidden">
@@ -1307,6 +1362,23 @@ export const AppPremiumView: React.FC = () => {
                         </span>
                       )}
                     </div>
+
+                    {/* Top-right Share Button */}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleShareStoreItem(item);
+                      }}
+                      className="absolute top-3 right-3 z-20 p-2 rounded-full bg-black/75 hover:bg-[#ff6b35] text-white hover:text-black backdrop-blur-md border border-white/15 transition-all cursor-pointer shadow-lg"
+                      title={`Share ${item.title}`}
+                    >
+                      {copiedStoreItemId === item.id ? (
+                        <Check className="w-3.5 h-3.5 text-emerald-400" />
+                      ) : (
+                        <Share2 className="w-3.5 h-3.5" />
+                      )}
+                    </button>
 
                     {/* Optional Video Preview Button */}
                     {item.videoUrl && (
@@ -1340,20 +1412,36 @@ export const AppPremiumView: React.FC = () => {
                     </div>
 
                     <div className="pt-4 border-t border-zinc-800/80 flex items-center justify-between gap-2">
-                      {item.videoUrl ? (
+                      <div className="flex items-center gap-1.5">
+                        {item.videoUrl ? (
+                          <button
+                            type="button"
+                            onClick={() => setPreviewStoreVideoItem(item)}
+                            className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 text-xs font-bold transition cursor-pointer border border-zinc-700/60"
+                          >
+                            <Play className="w-3.5 h-3.5 text-[#ff6b35]" />
+                            <span>Tazama</span>
+                          </button>
+                        ) : (
+                          <span className="text-[11px] font-semibold text-emerald-400">
+                            {item.inStock ? 'Inapatikana' : 'Haipo'}
+                          </span>
+                        )}
+
                         <button
                           type="button"
-                          onClick={() => setPreviewStoreVideoItem(item)}
-                          className="inline-flex items-center gap-1.5 px-3 py-2.5 rounded-xl bg-zinc-800 hover:bg-zinc-700 text-gray-200 text-xs font-bold transition cursor-pointer border border-zinc-700/60"
+                          onClick={() => handleShareStoreItem(item)}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-2.5 rounded-xl bg-zinc-800 hover:bg-[#ff6b35] hover:text-black text-gray-200 text-xs font-bold transition cursor-pointer border border-zinc-700/60"
+                          title={`Share ${item.title}`}
                         >
-                          <Play className="w-3.5 h-3.5 text-[#ff6b35]" />
-                          <span>Tazama</span>
+                          {copiedStoreItemId === item.id ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                          ) : (
+                            <Share2 className="w-3.5 h-3.5" />
+                          )}
+                          <span className="hidden sm:inline">Share</span>
                         </button>
-                      ) : (
-                        <span className="text-[11px] font-semibold text-emerald-400">
-                          {item.inStock ? 'Inapatikana' : 'Haipo'}
-                        </span>
-                      )}
+                      </div>
 
                       <button
                         type="button"
@@ -1434,7 +1522,19 @@ export const AppPremiumView: React.FC = () => {
                 <p className="text-xs text-gray-300 line-clamp-2 flex-1">
                   {previewStoreVideoItem.description}
                 </p>
-                <div className="flex items-center gap-2 shrink-0">
+                <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                  <button
+                    type="button"
+                    onClick={() => handleShareStoreItem(previewStoreVideoItem)}
+                    className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-800 hover:bg-[#ff6b35] hover:text-black text-gray-200 text-xs font-bold transition cursor-pointer"
+                  >
+                    {copiedStoreItemId === previewStoreVideoItem.id ? (
+                      <Check className="w-3.5 h-3.5 text-emerald-400" />
+                    ) : (
+                      <Share2 className="w-3.5 h-3.5" />
+                    )}
+                    <span>Share</span>
+                  </button>
                   <a
                     href={previewStoreVideoItem.videoUrl}
                     target="_blank"
