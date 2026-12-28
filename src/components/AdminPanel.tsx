@@ -895,7 +895,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
               </div>
               <p className="text-[11px] text-amber-100/80">
                 {firebaseUser
-                  ? `Umeingia kama ${firebaseUser.email}. Ili kudhibiti Store, Oda, Users na App Premium, tafadhali ingia na akaunti rasmi ya Admin (sangabmw@gmail.com).`
+                  ? firebaseUser.email?.toLowerCase() === 'sangabmw@gmail.com' && !firebaseUser.emailVerified
+                    ? `Umeingia kama ${firebaseUser.email} lakini barua pepe haijathibitishwa (not verified). Tafadhali toka kisha uingie kwa Google ili kuthibitisha umiliki wa Admin.`
+                    : `Umeingia kama ${firebaseUser.email}. Ili kudhibiti Store, Oda, Users na App Premium, tafadhali ingia na akaunti rasmi ya Admin (sangabmw@gmail.com).`
                   : 'Database imelindwa kwa usalama. Bonyeza hapa kuingia na Google (sangabmw@gmail.com) ili uweze kuona oda, watumiaji na kuchapisha bidhaa.'}
               </p>
               {adminAuthNotice && (
@@ -3134,10 +3136,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({ onBackToHome, onNavigate
                   </div>
                 )}
 
+                {!isFirebaseAdmin && (
+                  <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/35 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                    <div className="text-xs text-amber-200 leading-relaxed">
+                      {!firebaseUser
+                        ? 'Kitufe kimefungwa: Ingia na Google (sangabmw@gmail.com) ili uweze kuchapisha bidhaa kwenye Store.'
+                        : firebaseUser.email?.toLowerCase() === 'sangabmw@gmail.com' && !firebaseUser.emailVerified
+                        ? `Akaunti ${firebaseUser.email} haijathibitishwa (email not verified). Ingia kwa Google ili kufungua kitufe.`
+                        : `Umeingia kama ${firebaseUser.email}. Badili akaunti uingie na sangabmw@gmail.com ili kuchapisha.`}
+                    </div>
+                    <button
+                      type="button"
+                      disabled={adminAuthBusy}
+                      onClick={handleAdminGoogleLogin}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-white hover:bg-gray-100 text-black text-xs font-black shrink-0 cursor-pointer disabled:opacity-60"
+                    >
+                      <LogIn className="w-3.5 h-3.5" />
+                      <span>{adminAuthBusy ? 'Inaingia...' : 'Ingia na Google'}</span>
+                    </button>
+                  </div>
+                )}
+
                 <button
                   type="submit"
                   disabled={addingStoreItem || !isFirebaseAdmin}
-                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] hover:from-[#e55a2b] hover:to-[#ff6b35] text-black text-xs font-black uppercase tracking-wider shadow-lg shadow-[#ff6b35]/20 transition cursor-pointer disabled:opacity-50"
+                  className="inline-flex items-center justify-center gap-2 px-6 py-3 rounded-xl bg-gradient-to-r from-[#ff6b35] to-[#ff8c42] hover:from-[#e55a2b] hover:to-[#ff6b35] text-black text-xs font-black uppercase tracking-wider shadow-lg shadow-[#ff6b35]/20 transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <ShoppingBag className="w-4 h-4" />
                   <span>{addingStoreItem ? 'Inachapisha...' : 'Chapisha Kwenye Store'}</span>
